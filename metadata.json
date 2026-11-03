@@ -1,0 +1,6 @@
+{
+  "name": "KrishiMitra",
+  "description": "Farmer record management app in Marathi and English for tracking crops, expenses, shared agreements, labour, inventory, and irrigation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

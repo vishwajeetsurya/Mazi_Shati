@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "Farm": {
+      "title": "Farm",
+      "description": "Represents an agricultural holding owned by the authenticated user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firestore document ID" },
+        "ownerId": { "type": "string", "description": "Owner Firebase UID" },
+        "farmName": { "type": "string", "description": "Name or identifier of the farm" },
+        "totalArea": { "type": "number", "description": "Total land area (> 0)" },
+        "areaUnit": { "type": "string", "enum": ["ACRES", "HECTARES"], "description": "Unit of area measurement" },
+        "plotCount": { "type": "integer", "description": "Number of configured plots" },
+        "location": { "type": "string", "description": "Village, Gat number, or location description" },
+        "notes": { "type": "string", "description": "Optional farmer notes" },
+        "managementType": { "type": "string", "enum": ["OWNER_MANAGED", "PARTNER_MANAGED"], "description": "Management structure" },
+        "isArchived": { "type": "boolean", "description": "Archived status" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "farmName", "totalArea", "areaUnit", "managementType"]
+    },
+    "Plot": {
+      "title": "Plot",
+      "description": "A sub-division of a farm for specific plot-level crop management",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firestore document ID" },
+        "farmId": { "type": "string", "description": "Parent farm document ID" },
+        "ownerId": { "type": "string", "description": "Owner Firebase UID" },
+        "name": { "type": "string", "description": "Plot name or number" },
+        "area": { "type": "number", "description": "Plot area (> 0)" },
+        "unit": { "type": "string", "enum": ["ACRES", "HECTARES"], "description": "Unit of area measurement" },
+        "notes": { "type": "string", "description": "Optional plot notes" },
+        "isArchived": { "type": "boolean", "description": "Archived status" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "ownerId", "name", "area", "unit"]
+    },
+    "FarmSession": {
+      "title": "FarmSession",
+      "description": "Cropping cycle session linked to a farm and optional plot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firestore document ID" },
+        "ownerId": { "type": "string", "description": "Owner Firebase UID" },
+        "farmId": { "type": "string", "description": "Associated farm document ID" },
+        "plotId": { "type": "string", "description": "Associated plot document ID (optional)" },
+        "sessionName": { "type": "string", "description": "Name or year of the session (e.g. Kharif 2026)" },
+        "season": { "type": "string", "enum": ["KHARIF", "RABI", "SUMMER"], "description": "Agricultural season" },
+        "sowingDateMillis": { "type": "integer", "description": "Sowing date in epoch milliseconds" },
+        "cropMode": { "type": "string", "enum": ["SINGLE", "INTERCROP"], "description": "Cropping arrangement" },
+        "status": { "type": "string", "enum": ["PLANNING", "ACTIVE", "COMPLETED", "ARCHIVED"], "description": "Session lifecycle status" },
+        "intercropRatio": { "type": "string", "description": "Optional intercrop ratio (e.g. 6:1)" },
+        "notes": { "type": "string", "description": "Optional notes" },
+        "isArchived": { "type": "boolean", "description": "Archived status" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "farmId", "sessionName", "season", "sowingDateMillis", "cropMode", "status"]
+    },
+    "SessionCrop": {
+      "title": "SessionCrop",
+      "description": "Individual crop record within a cropping session (supports single and intercrop allocations)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Firestore document ID" },
+        "ownerId": { "type": "string", "description": "Owner Firebase UID" },
+        "sessionId": { "type": "string", "description": "Parent session document ID" },
+        "farmId": { "type": "string", "description": "Associated farm document ID" },
+        "plotId": { "type": "string", "description": "Associated plot document ID (optional)" },
+        "cropId": { "type": "string", "description": "Stable crop identifier (e.g. soybean, tur_pigeonpea)" },
+        "cropName": { "type": "string", "description": "Display name of the crop" },
+        "variety": { "type": "string", "description": "Crop variety" },
+        "allocatedArea": { "type": "number", "description": "Area allocated to this specific crop (> 0)" },
+        "unit": { "type": "string", "enum": ["ACRES", "HECTARES"], "description": "Area unit" },
+        "sowingDateMillis": { "type": "integer", "description": "Sowing date in epoch milliseconds" },
+        "expectedDurationDays": { "type": "integer", "description": "Expected crop duration in days" },
+        "expectedHarvestDateMillis": { "type": "integer", "description": "Calculated or adjusted expected harvest date" },
+        "actualHarvestDateMillis": { "type": "integer", "description": "Actual harvest date if harvested" },
+        "status": { "type": "string", "enum": ["PLANNED", "SOWN", "GROWING", "HARVESTED", "FAILED"], "description": "Crop growth stage / status" },
+        "notes": { "type": "string", "description": "Crop specific notes" },
+        "isArchived": { "type": "boolean", "description": "Archived status" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sessionId", "farmId", "cropId", "cropName", "allocatedArea", "unit", "sowingDateMillis", "expectedDurationDays", "expectedHarvestDateMillis", "status"]
+    },
+    "IrrigationRecord": {
+      "title": "IrrigationRecord",
+      "description": "Log of farm and crop irrigation events, durations, water sources, and costs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "farmId": { "type": "string" },
+        "farmName": { "type": "string" },
+        "plotId": { "type": "string" },
+        "plotName": { "type": "string" },
+        "farmSessionId": { "type": "string" },
+        "sessionName": { "type": "string" },
+        "cropId": { "type": "string" },
+        "cropName": { "type": "string" },
+        "irrigationDateMillis": { "type": "integer" },
+        "method": { "type": "string", "enum": ["SPRINKLER", "DRIP", "FLOOD", "OTHER"] },
+        "waterSource": { "type": "string", "enum": ["WELL", "BOREWELL", "CANAL", "RIVER", "POND", "OTHER"] },
+        "duration": { "type": "number" },
+        "durationUnit": { "type": "string", "enum": ["HOURS", "MINUTES", "DAYS"] },
+        "waterQuantity": { "type": "number" },
+        "quantityUnit": { "type": "string", "enum": ["LITERS", "GALLONS", "ACRE_INCHES"] },
+        "pumpEquipment": { "type": "string" },
+        "costAmountPaise": { "type": "integer" },
+        "costPayer": { "type": "string", "enum": ["OWNER", "PARTNER"] },
+        "linkedExpenseId": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "VOIDED"] }
+      },
+      "required": ["ownerUid", "farmId", "method", "waterSource", "duration", "durationUnit", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/farms/{farmId}": {
+      "schema": { "$ref": "#/entities/Farm" },
+      "description": "Farms owned by the authenticated user"
+    },
+    "/users/{userId}/farms/{farmId}/plots/{plotId}": {
+      "schema": { "$ref": "#/entities/Plot" },
+      "description": "Plots within a specific user farm"
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FarmSession" },
+      "description": "Cropping cycle sessions for user farms/plots"
+    },
+    "/users/{userId}/sessionCrops/{sessionCropId}": {
+      "schema": { "$ref": "#/entities/SessionCrop" },
+      "description": "Individual crop records within sessions"
+    },
+    "/users/{userId}/irrigationRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/IrrigationRecord" },
+      "description": "Irrigation and watering activity records"
+    }
+  }
+}

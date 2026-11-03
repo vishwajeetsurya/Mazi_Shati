@@ -1,0 +1,1137 @@
+package com.example.ui.auth
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SettingsBrightness
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.ThemeMode
+import com.example.ui.theme.Krushi100
+import com.example.ui.theme.Krushi700
+import com.example.ui.theme.Krushi800
+import com.example.ui.theme.PastelEmeraldBgDark
+import com.example.ui.theme.PastelEmeraldBgLight
+import com.example.ui.theme.PastelEmeraldIconDark
+import com.example.ui.theme.PastelEmeraldIconLight
+import com.example.ui.theme.PastelRoseBgDark
+import com.example.ui.theme.PastelRoseBgLight
+import com.example.ui.theme.PastelRoseIconDark
+import com.example.ui.theme.PastelRoseIconLight
+
+@Composable
+fun AuthScreen(
+    state: AuthUiState,
+    onSelectTab: (AuthTab) -> Unit,
+    // Registration Callbacks
+    onRegFarmerNameChange: (String) -> Unit,
+    onRegPhoneChange: (String) -> Unit,
+    onRegVillageChange: (String) -> Unit = {},
+    onRegPinChange: (String) -> Unit,
+    onRegConfirmPinChange: (String) -> Unit,
+    onRegisterSubmit: () -> Unit,
+    // Login Callbacks
+    onLoginPhoneChange: (String) -> Unit,
+    onLoginPinChange: (String) -> Unit,
+    onLoginSubmit: () -> Unit,
+    // System & Settings Callbacks
+    onToggleLanguage: (AppLanguage) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onShowResetDialog: (Boolean) -> Unit,
+    onConfirmReset: () -> Unit,
+    onGoogleAuthSuccess: () -> Unit = {},
+    onGoogleAuthError: (String) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val focusManager = LocalFocusManager.current
+    val strings = state.strings
+    val isMarathi = state.language == AppLanguage.MARATHI
+    val isDark = when (state.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    val resolvedError = state.errorMessageRes?.let { stringResource(id = it) } ?: state.errorMessage
+    val resolvedSuccess = state.successMessageRes?.let { stringResource(id = it) } ?: state.successMessage
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            AuthTopBar(
+                currentLanguage = state.language,
+                themeMode = state.themeMode,
+                onToggleLanguage = onToggleLanguage,
+                onSetThemeMode = onSetThemeMode
+            )
+        }
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // 1. Compact Farmer Welcome Header Card
+                AuthHeroBannerCard(
+                    isRegister = state.selectedTab == AuthTab.REGISTER,
+                    isMarathi = isMarathi
+                )
+
+                // 2. 2-Column Segmented Mode Switch Tabs
+                AuthSegmentedTabs(
+                    selectedTab = state.selectedTab,
+                    loginLabel = if (isMarathi) "🔑 पिनने लॉगिन करा" else "🔑 Login with PIN",
+                    registerLabel = if (isMarathi) "📝 नवीन नोंदणी" else "📝 New Registration",
+                    isDark = isDark,
+                    onTabSelected = { tab ->
+                        focusManager.clearFocus()
+                        onSelectTab(tab)
+                    }
+                )
+
+                // 3. Feedback Banners (Error / Success) with Tonal Borders
+                AnimatedVisibility(
+                    visible = resolvedError != null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    resolvedError?.let { msg ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_error_banner"),
+                            color = if (isDark) PastelRoseBgDark else PastelRoseBgLight,
+                            border = BorderStroke(1.dp, if (isDark) PastelRoseIconDark.copy(alpha = 0.4f) else PastelRoseIconLight.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = msg,
+                                    color = if (isDark) PastelRoseIconDark else PastelRoseIconLight,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (state.errorMessageRes == R.string.err_phone_already_registered && state.selectedTab == AuthTab.REGISTER) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Krushi700,
+                                        modifier = Modifier.clickable {
+                                            focusManager.clearFocus()
+                                            onSelectTab(AuthTab.LOGIN)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (isMarathi) "लॉगिन करा →" else "Login Now →",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = resolvedSuccess != null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    resolvedSuccess?.let { msg ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_success_banner"),
+                            color = if (isDark) PastelEmeraldBgDark else PastelEmeraldBgLight,
+                            border = BorderStroke(1.dp, if (isDark) PastelEmeraldIconDark.copy(alpha = 0.4f) else PastelEmeraldIconLight.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = msg,
+                                color = if (isDark) PastelEmeraldIconDark else PastelEmeraldIconLight,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(14.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                // 4. Main Tonal 16dp Bordered Auth Card
+                when (state.selectedTab) {
+                    AuthTab.LOGIN -> {
+                        LoginScreenCard(
+                            state = state,
+                            isMarathi = isMarathi,
+                            onLoginPhoneChange = onLoginPhoneChange,
+                            onLoginPinChange = onLoginPinChange,
+                            onLoginSubmit = onLoginSubmit,
+                            onSwitchToRegister = {
+                                focusManager.clearFocus()
+                                onSelectTab(AuthTab.REGISTER)
+                            },
+                            onShowResetDialog = { onShowResetDialog(true) }
+                        )
+                    }
+                    AuthTab.REGISTER -> {
+                        RegisterScreenCard(
+                            state = state,
+                            isMarathi = isMarathi,
+                            onRegFarmerNameChange = onRegFarmerNameChange,
+                            onRegPhoneChange = onRegPhoneChange,
+                            onRegVillageChange = onRegVillageChange,
+                            onRegPinChange = onRegPinChange,
+                            onRegConfirmPinChange = onRegConfirmPinChange,
+                            onRegisterSubmit = onRegisterSubmit,
+                            onSwitchToLogin = {
+                                focusManager.clearFocus()
+                                onSelectTab(AuthTab.LOGIN)
+                            }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (state.showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { onShowResetDialog(false) },
+            title = {
+                Text(
+                    text = strings.resetPinDialogTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = strings.resetPinDialogMessage,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmReset,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_reset_pin_button")
+                ) {
+                    Text(strings.resetConfirmButton)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { onShowResetDialog(false) },
+                    modifier = Modifier.testTag("cancel_reset_pin_button")
+                ) {
+                    Text(stringResource(id = R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AuthTopBar(
+    currentLanguage: AppLanguage,
+    themeMode: ThemeMode,
+    onToggleLanguage: (AppLanguage) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(id = R.string.app_name),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LanguageChip(
+                            title = "EN",
+                            isSelected = currentLanguage == AppLanguage.ENGLISH,
+                            testTag = "language_toggle_en",
+                            onClick = { onToggleLanguage(AppLanguage.ENGLISH) }
+                        )
+                        LanguageChip(
+                            title = "मराठी",
+                            isSelected = currentLanguage == AppLanguage.MARATHI,
+                            testTag = "language_toggle_mr",
+                            onClick = { onToggleLanguage(AppLanguage.MARATHI) }
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            val next = when (themeMode) {
+                                ThemeMode.LIGHT -> ThemeMode.DARK
+                                ThemeMode.DARK -> ThemeMode.SYSTEM
+                                ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                            }
+                            onSetThemeMode(next)
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("theme_toggle_button")
+                    ) {
+                        when (themeMode) {
+                            ThemeMode.LIGHT -> Icon(
+                                imageVector = Icons.Default.LightMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            ThemeMode.DARK -> Icon(
+                                imageVector = Icons.Default.DarkMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            ThemeMode.SYSTEM -> Icon(
+                                imageVector = Icons.Default.SettingsBrightness,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageChip(
+    title: String,
+    isSelected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "chip_bg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "chip_txt"
+    )
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = title,
+            color = textColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun AuthHeroBannerCard(
+    isRegister: Boolean,
+    isMarathi: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(Krushi800, Krushi700)
+                )
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = if (isRegister) {
+                    if (isMarathi) "नवीन शेतकरी खाते तयार करा" else "Create Farmer Account"
+                } else {
+                    if (isMarathi) "पुन्हा स्वागत आहे, शेतकरी मित्र 🙏" else "Welcome Back, Farmer 🙏"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+
+            Text(
+                text = if (isRegister) {
+                    if (isMarathi) "मोबाईल नंबर आणि ४-अंकी पिन वापरून नोंदणी करा" else "Register with your mobile number & 4-digit PIN"
+                } else {
+                    if (isMarathi) "तुमचा १०-अंकी मोबाईल नंबर आणि पिन टाका" else "Enter your 10-digit mobile number & 4-digit PIN"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Krushi100
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthSegmentedTabs(
+    selectedTab: AuthTab,
+    loginLabel: String,
+    registerLabel: String,
+    isDark: Boolean,
+    onTabSelected: (AuthTab) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val isLogin = selectedTab == AuthTab.LOGIN
+            val loginBg by animateColorAsState(
+                targetValue = if (isLogin) MaterialTheme.colorScheme.surface else Color.Transparent,
+                label = "tab_login_bg"
+            )
+            val loginTextCol by animateColorAsState(
+                targetValue = if (isLogin) {
+                    if (isDark) Krushi100 else Krushi800
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                label = "tab_login_txt"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(loginBg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onTabSelected(AuthTab.LOGIN) }
+                    )
+                    .testTag("tab_login"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = loginLabel,
+                    color = loginTextCol,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            val isRegister = selectedTab == AuthTab.REGISTER
+            val regBg by animateColorAsState(
+                targetValue = if (isRegister) MaterialTheme.colorScheme.surface else Color.Transparent,
+                label = "tab_reg_bg"
+            )
+            val regTextCol by animateColorAsState(
+                targetValue = if (isRegister) {
+                    if (isDark) Krushi100 else Krushi800
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                label = "tab_reg_txt"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(regBg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onTabSelected(AuthTab.REGISTER) }
+                    )
+                    .testTag("tab_register"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = registerLabel,
+                    color = regTextCol,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginScreenCard(
+    state: AuthUiState,
+    isMarathi: Boolean,
+    onLoginPhoneChange: (String) -> Unit,
+    onLoginPinChange: (String) -> Unit,
+    onLoginSubmit: () -> Unit,
+    onSwitchToRegister: () -> Unit,
+    onShowResetDialog: () -> Unit
+) {
+    val strings = state.strings
+    val focusManager = LocalFocusManager.current
+    var pinVisible by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (isMarathi) "१. मोबाईल नंबर आणि सुरक्षा पिन" else "1. Mobile Number & Security PIN",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            OutlinedTextField(
+                value = state.loginPhoneInput,
+                onValueChange = onLoginPhoneChange,
+                label = { Text(stringResource(id = R.string.farmer_phone_label)) },
+                placeholder = { Text(strings.phoneHint) },
+                prefix = {
+                    Text(
+                        text = "+91 ",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Phone,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                isError = state.loginPhoneErrorRes != null,
+                supportingText = state.loginPhoneErrorRes?.let { errRes ->
+                    {
+                        Text(
+                            text = stringResource(id = errRes),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("login_phone_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            OutlinedTextField(
+                value = state.loginPinInput,
+                onValueChange = onLoginPinChange,
+                label = { Text(stringResource(id = R.string.security_pin_label)) },
+                placeholder = { Text("••••") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { pinVisible = !pinVisible },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (pinVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                isError = state.loginPinErrorRes != null,
+                supportingText = state.loginPinErrorRes?.let { errRes ->
+                    {
+                        Text(
+                            text = stringResource(id = errRes),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        onLoginSubmit()
+                    }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("login_pin_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    onLoginSubmit()
+                },
+                enabled = !state.isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("login_submit_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Krushi700,
+                    contentColor = Color.White
+                )
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color.White,
+                        strokeWidth = 2.5.dp
+                    )
+                } else {
+                    Text(
+                        text = stringResource(id = R.string.login_button),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onShowResetDialog,
+                    modifier = Modifier.testTag("reset_pin_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(id = R.string.forgot_pin),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+
+                TextButton(
+                    onClick = onSwitchToRegister,
+                    modifier = Modifier.testTag("switch_to_register_button")
+                ) {
+                    Text(
+                        text = strings.notRegisteredPrompt,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RegisterScreenCard(
+    state: AuthUiState,
+    isMarathi: Boolean,
+    onRegFarmerNameChange: (String) -> Unit,
+    onRegPhoneChange: (String) -> Unit,
+    onRegVillageChange: (String) -> Unit,
+    onRegPinChange: (String) -> Unit,
+    onRegConfirmPinChange: (String) -> Unit,
+    onRegisterSubmit: () -> Unit,
+    onSwitchToLogin: () -> Unit
+) {
+    val strings = state.strings
+    val focusManager = LocalFocusManager.current
+    var pinVisible by remember { mutableStateOf(false) }
+    var confirmPinVisible by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (isMarathi) "१. शेतकरी प्रोफाइल आणि सुरक्षा पिन" else "1. Farmer Profile & Security PIN",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 1. Full name
+            OutlinedTextField(
+                value = state.regFarmerNameInput,
+                onValueChange = onRegFarmerNameChange,
+                label = { Text(stringResource(id = R.string.farmer_name_label)) },
+                placeholder = { Text(strings.farmerNameHint) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                isError = state.regFarmerNameErrorRes != null,
+                supportingText = state.regFarmerNameErrorRes?.let { errRes ->
+                    { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reg_farmer_name_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            // 2. Phone number
+            OutlinedTextField(
+                value = state.regPhoneInput,
+                onValueChange = onRegPhoneChange,
+                label = { Text(stringResource(id = R.string.farmer_phone_label)) },
+                placeholder = { Text(strings.phoneHint) },
+                prefix = {
+                    Text(
+                        text = "+91 ",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Phone,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                isError = state.regPhoneErrorRes != null,
+                supportingText = state.regPhoneErrorRes?.let { errRes ->
+                    {
+                        Text(
+                            text = stringResource(id = errRes),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reg_phone_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            // 3. Village & Taluka
+            OutlinedTextField(
+                value = state.regVillageInput,
+                onValueChange = onRegVillageChange,
+                label = { Text(stringResource(id = R.string.farmer_village_label)) },
+                placeholder = { Text(strings.villageHint) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reg_village_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            // 4. PIN & Confirm PIN
+            OutlinedTextField(
+                value = state.regPinInput,
+                onValueChange = onRegPinChange,
+                label = { Text(stringResource(id = R.string.security_pin_label)) },
+                placeholder = { Text("••••") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { pinVisible = !pinVisible },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (pinVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                isError = state.regPinErrorRes != null,
+                supportingText = state.regPinErrorRes?.let { errRes ->
+                    {
+                        Text(
+                            text = stringResource(id = errRes),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reg_pin_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            OutlinedTextField(
+                value = state.regConfirmPinInput,
+                onValueChange = onRegConfirmPinChange,
+                label = { Text(stringResource(id = R.string.confirm_pin_label)) },
+                placeholder = { Text("••••") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { confirmPinVisible = !confirmPinVisible },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (confirmPinVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                visualTransformation = if (confirmPinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                isError = state.regConfirmPinErrorRes != null,
+                supportingText = state.regConfirmPinErrorRes?.let { errRes ->
+                    { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        onRegisterSubmit()
+                    }
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reg_confirm_pin_input"),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                )
+            )
+
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    onRegisterSubmit()
+                },
+                enabled = !state.isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("register_submit_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Krushi700,
+                    contentColor = Color.White
+                )
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Color.White,
+                        strokeWidth = 2.5.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(id = R.string.register_button),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                TextButton(
+                    onClick = onSwitchToLogin,
+                    modifier = Modifier.testTag("switch_to_login_button")
+                ) {
+                    Text(
+                        text = strings.alreadyRegisteredPrompt,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,795 @@
+package com.example.ui.batai
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.batai.AgreementStatus
+import com.example.data.model.batai.AssignmentScope
+import com.example.data.model.batai.BataiAgreement
+import com.example.data.model.batai.ExpenseResponsibilityRule
+import com.example.data.model.batai.ExpenseWorkCategory
+import com.example.data.model.batai.LabourResponsibilityRule
+import com.example.data.model.batai.Partner
+import com.example.data.model.batai.PartnerAssignment
+import com.example.data.model.batai.ProfitSharingMethod
+import com.example.data.model.batai.ResponsibilityType
+import com.example.data.model.farm.Farm
+import com.example.data.model.farm.Plot
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.FirestoreBataiRepository
+import com.example.data.repository.FirestoreFarmRepository
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStrings
+import com.example.ui.i18n.getAppStrings
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class BataiTab {
+    AGREEMENTS,
+    PARTNERS,
+    CREATE_AGREEMENT
+}
+
+enum class CreateAgreementStep {
+    SELECT_FARM,
+    SELECT_PARTNER,
+    ASSIGNMENT_SCOPE,
+    RULES_CONFIGURATION,
+    REVIEW
+}
+
+data class PartnerDialogState(
+    val isOpen: Boolean = false,
+    val partnerId: String? = null,
+    val name: String = "",
+    val phone: String = "",
+    val village: String = "",
+    val notes: String = "",
+    val error: String? = null,
+    val isSaving: Boolean = false
+)
+
+sealed class ConfirmAction {
+    data class EndAgreement(val agreement: BataiAgreement) : ConfirmAction()
+    data class CancelAgreement(val agreement: BataiAgreement) : ConfirmAction()
+    data class ArchivePartner(val partner: Partner) : ConfirmAction()
+}
+
+data class CreateAgreementFlowState(
+    val currentStep: CreateAgreementStep = CreateAgreementStep.SELECT_FARM,
+    val selectedFarmId: String = "",
+    val selectedPartnerId: String = "",
+    val scope: AssignmentScope = AssignmentScope.ENTIRE_FARM,
+    val selectedPlotIds: Set<String> = emptySet(),
+    val startDateMillis: Long = System.currentTimeMillis(),
+    val endDateMillis: Long? = null,
+    val profitSharingMethod: ProfitSharingMethod = ProfitSharingMethod.PERCENTAGE,
+    val ownerProfitPercentage: String = "50",
+    val partnerProfitPercentage: String = "50",
+    // Map with all 12 categories, defaulting to UNCONFIGURED (Requirement E: missing rules are not assumed 50:50)
+    val expenseRules: Map<ExpenseWorkCategory, ExpenseResponsibilityRule> = ExpenseWorkCategory.values().associateWith { cat ->
+        ExpenseResponsibilityRule(category = cat.code, responsibilityType = ResponsibilityType.UNCONFIGURED.name)
+    },
+    val labourRule: LabourResponsibilityRule = LabourResponsibilityRule(
+        responsibilityType = ResponsibilityType.UNCONFIGURED.name
+    ),
+    val notes: String = "",
+    val validationError: String? = null,
+    val isSubmitting: Boolean = false
+) {
+    val ownerProfitDouble: Double get() = ownerProfitPercentage.toDoubleOrNull() ?: 0.0
+    val partnerProfitDouble: Double get() = partnerProfitPercentage.toDoubleOrNull() ?: 0.0
+
+    fun validateCurrentStep(farm: Farm?, farmPlots: List<Plot>): String? {
+        when (currentStep) {
+            CreateAgreementStep.SELECT_FARM -> {
+                if (selectedFarmId.isBlank()) return "Please select a farm."
+                if (farm == null) return "Selected farm not found."
+            }
+            CreateAgreementStep.SELECT_PARTNER -> {
+                if (selectedPartnerId.isBlank()) return "Please select or create a Bataidar partner."
+            }
+            CreateAgreementStep.ASSIGNMENT_SCOPE -> {
+                if (scope == AssignmentScope.SELECTED_PLOTS) {
+                    if (selectedPlotIds.isEmpty()) return "Please select at least one plot for plot-scoped agreement."
+                    val validFarmPlotIds = farmPlots.map { it.id }.toSet()
+                    val invalidPlots = selectedPlotIds.filter { !validFarmPlotIds.contains(it) }
+                    if (invalidPlots.isNotEmpty()) {
+                        return "Security Error: Selected plot(s) do not belong to this farm."
+                    }
+                }
+            }
+            CreateAgreementStep.RULES_CONFIGURATION -> {
+                if (profitSharingMethod == ProfitSharingMethod.PERCENTAGE) {
+                    val ownerP = ownerProfitDouble
+                    val partnerP = partnerProfitDouble
+                    if (ownerP < 0 || partnerP < 0) return "Percentages cannot be negative."
+                    if (kotlin.math.abs((ownerP + partnerP) - 100.0) > 0.01) {
+                        return "Profit sharing percentages must total exactly 100% (currently ${ownerP + partnerP}%)."
+                    }
+                }
+                for ((cat, rule) in expenseRules) {
+                    val err = rule.validate()
+                    if (err != null) return "${cat.labelEn}: $err"
+                }
+                val labourErr = labourRule.validate()
+                if (labourErr != null) return "Labour rule: $labourErr"
+            }
+            CreateAgreementStep.REVIEW -> {
+                // All steps are validated together before final submission
+            }
+        }
+        return null
+    }
+}
+
+data class BataiUiState(
+    val currentTab: BataiTab = BataiTab.AGREEMENTS,
+    val partners: List<Partner> = emptyList(),
+    val assignments: List<PartnerAssignment> = emptyList(),
+    val agreements: List<BataiAgreement> = emptyList(),
+    val farms: List<Farm> = emptyList(),
+    val farmPlotsMap: Map<String, List<Plot>> = emptyMap(),
+    val selectedAgreement: BataiAgreement? = null,
+    val partnerDialog: PartnerDialogState = PartnerDialogState(),
+    val confirmAction: ConfirmAction? = null,
+    val createFlow: CreateAgreementFlowState = CreateAgreementFlowState(),
+    val isLoading: Boolean = false,
+    val isActionLoading: Boolean = false,
+    val isCloudAuthenticated: Boolean = true,
+    val errorMessage: String? = null,
+    val successMessage: String? = null,
+    val language: AppLanguage = AppLanguage.ENGLISH
+) {
+    val strings: AppStrings get() = getAppStrings(language)
+}
+
+class BataiViewModel(application: Application) : AndroidViewModel(application) {
+
+    init {
+        com.example.SmartKrushiApp.ensureFirebaseInitialized(application)
+    }
+
+    private val bataiRepo = FirestoreBataiRepository.create(application)
+    private val farmRepo = FirestoreFarmRepository.create(application)
+    private val userPrefsRepo = UserPreferencesRepository(application)
+    private val auth by lazy {
+        com.example.SmartKrushiApp.ensureFirebaseInitialized(application)
+        FirebaseAuth.getInstance()
+    }
+
+    private val _currentTab = MutableStateFlow(BataiTab.AGREEMENTS)
+    private val _partnersFlow = MutableStateFlow<List<Partner>>(emptyList())
+    private val _assignmentsFlow = MutableStateFlow<List<PartnerAssignment>>(emptyList())
+    private val _agreementsFlow = MutableStateFlow<List<BataiAgreement>>(emptyList())
+    private val _farmsFlow = MutableStateFlow<List<Farm>>(emptyList())
+    private val _farmPlotsMapFlow = MutableStateFlow<Map<String, List<Plot>>>(emptyMap())
+    private val _selectedAgreement = MutableStateFlow<BataiAgreement?>(null)
+    private val _partnerDialog = MutableStateFlow(PartnerDialogState())
+    private val _confirmAction = MutableStateFlow<ConfirmAction?>(null)
+    private val _createFlow = MutableStateFlow(CreateAgreementFlowState())
+    private val _isLoading = MutableStateFlow(false)
+    private val _isActionLoading = MutableStateFlow(false)
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    private val _successMessage = MutableStateFlow<String?>(null)
+    private val _isCloudAuthenticated = MutableStateFlow(true)
+
+    private var activeUserId: String? = null
+    private var partnersJob: Job? = null
+    private var assignmentsJob: Job? = null
+    private var agreementsJob: Job? = null
+    private var farmsJob: Job? = null
+    private val plotsJobs = mutableMapOf<String, Job>()
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        val user = firebaseAuth.currentUser
+        _isCloudAuthenticated.value = true
+        if (user != null) {
+            val uid = userPrefsRepo.resolveEffectiveUid()
+            if (activeUserId != uid) {
+                activeUserId = uid
+                startObserving(uid)
+            }
+        } else {
+            activeUserId = null
+            stopObserving()
+        }
+    }
+
+    val uiState: StateFlow<BataiUiState> = combine(
+        combine(
+            _currentTab,
+            _partnersFlow,
+            _assignmentsFlow,
+            _agreementsFlow,
+            _farmsFlow
+        ) { tab, partners, assignments, agreements, farms ->
+            FiveTuples(tab, partners, assignments, agreements, farms)
+        },
+        combine(
+            _farmPlotsMapFlow,
+            _selectedAgreement,
+            _partnerDialog,
+            _confirmAction,
+            _createFlow
+        ) { plotsMap, selectedAgreement, partnerDialog, confirmAction, createFlow ->
+            FiveTuples2(plotsMap, selectedAgreement, partnerDialog, confirmAction, createFlow)
+        },
+        combine(
+            _isLoading,
+            _isActionLoading,
+            _isCloudAuthenticated,
+            _errorMessage,
+            _successMessage
+        ) { loading, actionLoading, cloudAuth, errorMsg, successMsg ->
+            FiveTuples3(loading, actionLoading, cloudAuth, errorMsg, successMsg)
+        },
+        userPrefsRepo.userProfile
+    ) { group1, group2, group3, profile ->
+        BataiUiState(
+            currentTab = group1.tab,
+            partners = group1.partners,
+            assignments = group1.assignments,
+            agreements = group1.agreements,
+            farms = group1.farms.ifEmpty { listOf(Farm(id = "default_farm", ownerId = userPrefsRepo.resolveEffectiveUid(), farmName = "Main Farm", totalArea = 5.0)) },
+            farmPlotsMap = group2.plotsMap,
+            selectedAgreement = group2.selectedAgreement,
+            partnerDialog = group2.partnerDialog,
+            confirmAction = group2.confirmAction,
+            createFlow = group2.createFlow,
+            isLoading = group3.loading,
+            isActionLoading = group3.actionLoading,
+            isCloudAuthenticated = group3.cloudAuth,
+            errorMessage = group3.errorMsg,
+            successMessage = group3.successMsg,
+            language = profile.language
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000),
+        initialValue = BataiUiState()
+    )
+
+    init {
+        viewModelScope.launch {
+            userPrefsRepo.userProfile.collect {
+                val uid = userPrefsRepo.resolveEffectiveUid()
+                if (uid.isNotBlank() && activeUserId != uid) {
+                    activeUserId = uid
+                    startObserving(uid)
+                }
+            }
+        }
+        try {
+            _isCloudAuthenticated.value = true
+            auth.addAuthStateListener(authStateListener)
+            val uid = userPrefsRepo.resolveEffectiveUid()
+            if (uid.isNotBlank() && activeUserId != uid) {
+                activeUserId = uid
+                startObserving(uid)
+            }
+        } catch (e: Exception) {
+            Log.w("BataiViewModel", "Auth setup warning: ${e.message}")
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        auth.removeAuthStateListener(authStateListener)
+        stopObserving()
+    }
+
+    private fun startObserving(uid: String) {
+        stopObserving()
+        activeUserId = uid
+        _isLoading.value = true
+
+        partnersJob = bataiRepo.observePartners(uid)
+            .onEach { partners ->
+                _partnersFlow.value = partners
+                _isLoading.value = false
+            }
+            .catch { e -> Log.e("BataiViewModel", "Error observing partners", e) }
+            .launchIn(viewModelScope)
+
+        assignmentsJob = bataiRepo.observeAssignments(uid)
+            .onEach { assignments -> _assignmentsFlow.value = assignments }
+            .catch { e -> Log.e("BataiViewModel", "Error observing assignments", e) }
+            .launchIn(viewModelScope)
+
+        agreementsJob = bataiRepo.observeAgreements(uid)
+            .onEach { agreements -> _agreementsFlow.value = agreements }
+            .catch { e -> Log.e("BataiViewModel", "Error observing agreements", e) }
+            .launchIn(viewModelScope)
+
+        farmsJob = farmRepo.observeFarms(uid)
+            .onEach { farms ->
+                _farmsFlow.value = farms
+                // Observe plots for each farm
+                farms.forEach { farm ->
+                    if (!plotsJobs.containsKey(farm.id)) {
+                        plotsJobs[farm.id] = farmRepo.observePlots(uid, farm.id)
+                            .onEach { plots ->
+                                _farmPlotsMapFlow.update { currentMap ->
+                                    currentMap + (farm.id to plots)
+                                }
+                            }
+                            .catch { e -> Log.e("BataiViewModel", "Error observing plots for ${farm.id}", e) }
+                            .launchIn(viewModelScope)
+                    }
+                }
+            }
+            .catch { e -> Log.e("BataiViewModel", "Error observing farms", e) }
+            .launchIn(viewModelScope)
+    }
+
+    private fun stopObserving() {
+        partnersJob?.cancel()
+        partnersJob = null
+        assignmentsJob?.cancel()
+        assignmentsJob = null
+        agreementsJob?.cancel()
+        agreementsJob = null
+        farmsJob?.cancel()
+        farmsJob = null
+        plotsJobs.values.forEach { it.cancel() }
+        plotsJobs.clear()
+        _isLoading.value = false
+    }
+
+    // -------------------------------------------------------------
+    // NAVIGATION / TABS
+    // -------------------------------------------------------------
+
+    fun selectTab(tab: BataiTab) {
+        _currentTab.value = tab
+        if (tab == BataiTab.CREATE_AGREEMENT && _createFlow.value.selectedFarmId.isBlank() && _farmsFlow.value.isNotEmpty()) {
+            _createFlow.update { it.copy(selectedFarmId = _farmsFlow.value.first().id) }
+        }
+    }
+
+    fun selectAgreement(agreement: BataiAgreement?) {
+        _selectedAgreement.value = agreement
+    }
+
+    fun clearFeedback() {
+        _errorMessage.value = null
+        _successMessage.value = null
+    }
+
+    fun setErrorMessage(msg: String) {
+        _errorMessage.value = msg
+    }
+
+    // -------------------------------------------------------------
+    // PARTNER MANAGEMENT
+    // -------------------------------------------------------------
+
+    fun openCreatePartnerDialog() {
+        _partnerDialog.value = PartnerDialogState(isOpen = true)
+    }
+
+    fun openEditPartnerDialog(partner: Partner) {
+        _partnerDialog.value = PartnerDialogState(
+            isOpen = true,
+            partnerId = partner.id,
+            name = partner.name,
+            phone = partner.phoneNumber,
+            village = partner.village,
+            notes = partner.notes
+        )
+    }
+
+    fun closePartnerDialog() {
+        _partnerDialog.value = PartnerDialogState(isOpen = false)
+    }
+
+    fun onPartnerNameChange(name: String) {
+        _partnerDialog.update { it.copy(name = name, error = null) }
+    }
+
+    fun onPartnerPhoneChange(phone: String) {
+        _partnerDialog.update { it.copy(phone = phone, error = null) }
+    }
+
+    fun onPartnerVillageChange(village: String) {
+        _partnerDialog.update { it.copy(village = village, error = null) }
+    }
+
+    fun onPartnerNotesChange(notes: String) {
+        _partnerDialog.update { it.copy(notes = notes, error = null) }
+    }
+
+    fun savePartner(onSuccess: ((Partner) -> Unit)? = null) {
+        val form = _partnerDialog.value
+        val nameTrimmed = form.name.trim()
+        if (nameTrimmed.isEmpty()) {
+            _partnerDialog.update { it.copy(error = "Partner name is required") }
+            return
+        }
+        val phoneTrimmed = form.phone.trim()
+        if (phoneTrimmed.isNotEmpty() && !Partner.isValidPhoneNumber(phoneTrimmed)) {
+            _partnerDialog.update { it.copy(error = "Enter a valid 10-digit mobile number") }
+            return
+        }
+
+        val uid = userPrefsRepo.resolveEffectiveUid()
+
+        _partnerDialog.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            try {
+                if (form.partnerId.isNullOrBlank()) {
+                    val newPartner = Partner(
+                        ownerId = uid,
+                        name = nameTrimmed,
+                        phoneNumber = phoneTrimmed,
+                        village = form.village.trim(),
+                        notes = form.notes.trim()
+                    )
+                    val newId = bataiRepo.createPartner(uid, newPartner)
+                    val saved = newPartner.copy(id = newId)
+                    _successMessage.value = "Partner '${nameTrimmed}' created successfully!"
+                    _partnerDialog.value = PartnerDialogState(isOpen = false)
+                    onSuccess?.invoke(saved)
+                } else {
+                    val updated = Partner(
+                        id = form.partnerId,
+                        ownerId = uid,
+                        name = nameTrimmed,
+                        phoneNumber = phoneTrimmed,
+                        village = form.village.trim(),
+                        notes = form.notes.trim()
+                    )
+                    bataiRepo.updatePartner(uid, updated)
+                    _successMessage.value = "Partner details updated successfully!"
+                    _partnerDialog.value = PartnerDialogState(isOpen = false)
+                    onSuccess?.invoke(updated)
+                }
+            } catch (e: Exception) {
+                Log.e("BataiViewModel", "Failed to save partner", e)
+                _partnerDialog.update { it.copy(isSaving = false, error = e.localizedMessage ?: "Failed to save partner") }
+            }
+        }
+    }
+
+    fun promptArchivePartner(partner: Partner) {
+        _confirmAction.value = ConfirmAction.ArchivePartner(partner)
+    }
+
+    fun confirmArchivePartner() {
+        val action = _confirmAction.value as? ConfirmAction.ArchivePartner ?: return
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        _confirmAction.value = null
+        _isActionLoading.value = true
+
+        viewModelScope.launch {
+            try {
+                bataiRepo.archivePartner(uid, action.partner.id)
+                _successMessage.value = "Partner '${action.partner.name}' archived safely."
+            } catch (e: Exception) {
+                Log.e("BataiViewModel", "Error archiving partner", e)
+                _errorMessage.value = e.localizedMessage ?: "Failed to archive partner"
+            } finally {
+                _isActionLoading.value = false
+            }
+        }
+    }
+
+    // -------------------------------------------------------------
+    // AGREEMENT LIFECYCLE (END / CANCEL)
+    // -------------------------------------------------------------
+
+    fun promptEndAgreement(agreement: BataiAgreement) {
+        _confirmAction.value = ConfirmAction.EndAgreement(agreement)
+    }
+
+    fun promptCancelAgreement(agreement: BataiAgreement) {
+        _confirmAction.value = ConfirmAction.CancelAgreement(agreement)
+    }
+
+    fun dismissConfirmAction() {
+        _confirmAction.value = null
+    }
+
+    fun executeConfirmAction() {
+        val action = _confirmAction.value ?: return
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        _confirmAction.value = null
+        _isActionLoading.value = true
+
+        viewModelScope.launch {
+            try {
+                when (action) {
+                    is ConfirmAction.EndAgreement -> {
+                        bataiRepo.updateAgreementStatus(
+                            ownerId = uid,
+                            agreementId = action.agreement.id,
+                            assignmentId = action.agreement.assignmentId,
+                            newStatus = AgreementStatus.ENDED,
+                            endDateMillis = System.currentTimeMillis()
+                        )
+                        _successMessage.value = "Agreement ended successfully. Historical accounting record preserved."
+                    }
+                    is ConfirmAction.CancelAgreement -> {
+                        bataiRepo.updateAgreementStatus(
+                            ownerId = uid,
+                            agreementId = action.agreement.id,
+                            assignmentId = action.agreement.assignmentId,
+                            newStatus = AgreementStatus.CANCELLED,
+                            endDateMillis = System.currentTimeMillis()
+                        )
+                        _successMessage.value = "Agreement cancelled safely. Historical record retained."
+                    }
+                    is ConfirmAction.ArchivePartner -> {
+                        bataiRepo.archivePartner(uid, action.partner.id)
+                        _successMessage.value = "Partner archived."
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("BataiViewModel", "Failed to update agreement status", e)
+                _errorMessage.value = e.localizedMessage ?: "Operation failed"
+            } finally {
+                _isActionLoading.value = false
+            }
+        }
+    }
+
+    // -------------------------------------------------------------
+    // CREATE AGREEMENT WIZARD
+    // -------------------------------------------------------------
+
+    fun startCreateAgreementFlow(preselectedFarmId: String? = null) {
+        val initialFarmId = preselectedFarmId ?: _farmsFlow.value.firstOrNull()?.id ?: ""
+        _createFlow.value = CreateAgreementFlowState(
+            selectedFarmId = initialFarmId,
+            currentStep = CreateAgreementStep.SELECT_FARM
+        )
+        _currentTab.value = BataiTab.CREATE_AGREEMENT
+    }
+
+    fun selectWizardFarm(farmId: String) {
+        _createFlow.update { it.copy(selectedFarmId = farmId, selectedPlotIds = emptySet(), validationError = null) }
+    }
+
+    fun selectWizardPartner(partnerId: String) {
+        _createFlow.update { it.copy(selectedPartnerId = partnerId, validationError = null) }
+    }
+
+    fun setWizardScope(scope: AssignmentScope) {
+        _createFlow.update { it.copy(scope = scope, validationError = null) }
+    }
+
+    fun toggleWizardPlotSelection(plotId: String) {
+        _createFlow.update { current ->
+            val set = current.selectedPlotIds.toMutableSet()
+            if (set.contains(plotId)) set.remove(plotId) else set.add(plotId)
+            current.copy(selectedPlotIds = set, validationError = null)
+        }
+    }
+
+    fun setWizardProfitSharing(ownerPercent: String, partnerPercent: String) {
+        _createFlow.update {
+            it.copy(
+                ownerProfitPercentage = ownerPercent,
+                partnerProfitPercentage = partnerPercent,
+                validationError = null
+            )
+        }
+    }
+
+    fun setWizardExpenseRule(
+        category: ExpenseWorkCategory,
+        respType: ResponsibilityType,
+        ownerPercent: Double = 0.0,
+        partnerPercent: Double = 0.0,
+        notes: String = ""
+    ) {
+        _createFlow.update { current ->
+            val updatedMap = current.expenseRules.toMutableMap()
+            updatedMap[category] = ExpenseResponsibilityRule(
+                category = category.code,
+                responsibilityType = respType.name,
+                ownerPercentage = ownerPercent,
+                partnerPercentage = partnerPercent,
+                notes = notes
+            )
+            current.copy(expenseRules = updatedMap, validationError = null)
+        }
+    }
+
+    fun setWizardLabourRule(
+        respType: ResponsibilityType,
+        ownerPercent: Double = 0.0,
+        partnerPercent: Double = 0.0,
+        notes: String = ""
+    ) {
+        _createFlow.update { current ->
+            current.copy(
+                labourRule = LabourResponsibilityRule(
+                    responsibilityType = respType.name,
+                    ownerPercentage = ownerPercent,
+                    partnerPercentage = partnerPercent,
+                    notes = notes
+                ),
+                validationError = null
+            )
+        }
+    }
+
+    fun setWizardNotes(notes: String) {
+        _createFlow.update { it.copy(notes = notes) }
+    }
+
+    fun nextWizardStep() {
+        val flow = _createFlow.value
+        val effectiveFarms = _farmsFlow.value.ifEmpty { listOf(Farm(id = "default_farm", ownerId = userPrefsRepo.resolveEffectiveUid(), farmName = "Main Farm", totalArea = 5.0)) }
+        val farm = effectiveFarms.firstOrNull { it.id == flow.selectedFarmId } ?: effectiveFarms.first()
+        val farmPlots = _farmPlotsMapFlow.value[flow.selectedFarmId] ?: emptyList()
+
+        val error = flow.validateCurrentStep(farm, farmPlots)
+        if (error != null) {
+            _createFlow.update { it.copy(validationError = error) }
+            return
+        }
+
+        val next = when (flow.currentStep) {
+            CreateAgreementStep.SELECT_FARM -> CreateAgreementStep.SELECT_PARTNER
+            CreateAgreementStep.SELECT_PARTNER -> CreateAgreementStep.ASSIGNMENT_SCOPE
+            CreateAgreementStep.ASSIGNMENT_SCOPE -> CreateAgreementStep.RULES_CONFIGURATION
+            CreateAgreementStep.RULES_CONFIGURATION -> CreateAgreementStep.REVIEW
+            CreateAgreementStep.REVIEW -> CreateAgreementStep.REVIEW
+        }
+        _createFlow.update { it.copy(currentStep = next, validationError = null) }
+    }
+
+    fun prevWizardStep() {
+        val flow = _createFlow.value
+        val prev = when (flow.currentStep) {
+            CreateAgreementStep.SELECT_FARM -> CreateAgreementStep.SELECT_FARM
+            CreateAgreementStep.SELECT_PARTNER -> CreateAgreementStep.SELECT_FARM
+            CreateAgreementStep.ASSIGNMENT_SCOPE -> CreateAgreementStep.SELECT_PARTNER
+            CreateAgreementStep.RULES_CONFIGURATION -> CreateAgreementStep.ASSIGNMENT_SCOPE
+            CreateAgreementStep.REVIEW -> CreateAgreementStep.RULES_CONFIGURATION
+        }
+        _createFlow.update { it.copy(currentStep = prev, validationError = null) }
+    }
+
+    /**
+     * Requirement G: Prevent duplicate agreement creation from repeated taps.
+     */
+    fun submitAgreement() {
+        val flow = _createFlow.value
+        if (flow.isSubmitting) return
+
+        val resolvedUid = userPrefsRepo.resolveEffectiveUid()
+
+        val effectiveFarms = _farmsFlow.value.ifEmpty { listOf(Farm(id = "default_farm", ownerId = resolvedUid, farmName = "Main Farm", totalArea = 5.0)) }
+        val farm = effectiveFarms.firstOrNull { it.id == flow.selectedFarmId } ?: effectiveFarms.first()
+        val partner = _partnersFlow.value.firstOrNull { it.id == flow.selectedPartnerId }
+        val farmPlots = _farmPlotsMapFlow.value[flow.selectedFarmId] ?: emptyList()
+
+        if (farm == null) {
+            _createFlow.update { it.copy(validationError = "Selected farm not found.") }
+            return
+        }
+        if (partner == null) {
+            _createFlow.update { it.copy(validationError = "Selected partner not found.") }
+            return
+        }
+
+        // Validate final state
+        val error = flow.validateCurrentStep(farm, farmPlots)
+        if (error != null) {
+            _createFlow.update { it.copy(validationError = error) }
+            return
+        }
+
+        _createFlow.update { it.copy(isSubmitting = true, validationError = null) }
+        _isActionLoading.value = true
+
+        viewModelScope.launch {
+            try {
+                val uid = resolvedUid
+
+                val assignment = PartnerAssignment(
+                    ownerId = uid,
+                    farmId = farm.id,
+                    partnerId = partner.id,
+                    partnerName = partner.name,
+                    partnerPhone = partner.phoneNumber,
+                    scope = flow.scope.name,
+                    selectedPlotIds = if (flow.scope == AssignmentScope.SELECTED_PLOTS) flow.selectedPlotIds.toList() else emptyList(),
+                    startDateMillis = flow.startDateMillis,
+                    endDateMillis = flow.endDateMillis,
+                    status = AgreementStatus.ACTIVE.name,
+                    notes = flow.notes.trim()
+                )
+
+                val agreement = BataiAgreement(
+                    ownerId = uid,
+                    farmId = farm.id,
+                    partnerId = partner.id,
+                    partnerName = partner.name,
+                    scope = flow.scope.name,
+                    applicablePlotIds = if (flow.scope == AssignmentScope.SELECTED_PLOTS) flow.selectedPlotIds.toList() else emptyList(),
+                    effectiveStartDateMillis = flow.startDateMillis,
+                    effectiveEndDateMillis = flow.endDateMillis,
+                    status = AgreementStatus.ACTIVE.name,
+                    profitSharingMethod = flow.profitSharingMethod.name,
+                    ownerProfitPercentage = flow.ownerProfitDouble,
+                    partnerProfitPercentage = flow.partnerProfitDouble,
+                    expenseRules = flow.expenseRules.values.toList(),
+                    labourRule = flow.labourRule,
+                    notes = flow.notes.trim()
+                )
+
+                bataiRepo.createAssignmentWithAgreement(
+                    ownerId = uid,
+                    assignment = assignment,
+                    agreement = agreement
+                )
+
+                _successMessage.value = "Batai agreement for '${farm.farmName}' with partner '${partner.name}' successfully activated!"
+                _createFlow.value = CreateAgreementFlowState()
+                _currentTab.value = BataiTab.AGREEMENTS
+            } catch (e: Exception) {
+                Log.e("BataiViewModel", "Failed to activate agreement", e)
+                _errorMessage.value = e.localizedMessage ?: "Failed to activate agreement"
+                _createFlow.update { it.copy(isSubmitting = false, validationError = e.localizedMessage) }
+            } finally {
+                _isActionLoading.value = false
+            }
+        }
+    }
+
+    fun updateAgreementDetails(agreement: BataiAgreement, ownerProfitPct: Double, partnerProfitPct: Double, notes: String) {
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        _isActionLoading.value = true
+        viewModelScope.launch {
+            try {
+                val updated = agreement.copy(
+                    ownerProfitPercentage = ownerProfitPct,
+                    partnerProfitPercentage = partnerProfitPct,
+                    notes = notes.trim()
+                )
+                bataiRepo.updateAgreement(uid, updated)
+                _successMessage.value = "Batai agreement updated successfully."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to update agreement"
+            } finally {
+                _isActionLoading.value = false
+            }
+        }
+    }
+
+    fun deleteAgreement(agreement: BataiAgreement) {
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        _isActionLoading.value = true
+        viewModelScope.launch {
+            try {
+                bataiRepo.deleteAgreement(uid, agreement.id, agreement.assignmentId)
+                _successMessage.value = "Batai agreement deleted."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to delete agreement"
+            } finally {
+                _isActionLoading.value = false
+            }
+        }
+    }
+}
+
+// Helper tuples for combine
+private data class FiveTuples<A, B, C, D, E>(val tab: A, val partners: B, val assignments: C, val agreements: D, val farms: E)
+private data class FiveTuples2<A, B, C, D, E>(val plotsMap: A, val selectedAgreement: B, val partnerDialog: C, val confirmAction: D, val createFlow: E)
+private data class FiveTuples3<A, B, C, D, E>(val loading: A, val actionLoading: B, val cloudAuth: C, val errorMsg: D, val successMsg: E)
