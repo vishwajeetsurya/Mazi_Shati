@@ -51,13 +51,8 @@ private const val TAG = "GoogleAuthHelper"
 
 private fun getDefaultWebClientId(context: Context): String? {
     return try {
-        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-        if (resId != 0) {
-            val clientId = context.getString(resId)
-            if (clientId.isNotBlank()) clientId else null
-        } else {
-            null
-        }
+        val clientId = context.getString(R.string.default_web_client_id)
+        if (clientId.isNotBlank()) clientId else null
     } catch (e: Exception) {
         null
     }

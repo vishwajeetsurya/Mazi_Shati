@@ -91,6 +91,9 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         if (firebaseAuth.currentUser != null) {
             loadData()
+        } else {
+            dataJob?.cancel()
+            _uiState.update { it.copy(isLoading = false) }
         }
     }
 
@@ -103,7 +106,9 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
         try {
             auth.addAuthStateListener(authStateListener)
         } catch (_: Exception) {}
-        loadData()
+        if (userPrefsRepo.resolveAuthenticatedUid().isNotBlank()) {
+            loadData()
+        }
     }
 
     override fun onCleared() {
@@ -117,8 +122,12 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
 
     @Suppress("UNCHECKED_CAST")
     fun loadData() {
-        val uid = currentUid
-        if (uid.isBlank()) return
+        val uid = userPrefsRepo.resolveAuthenticatedUid()
+        if (uid.isBlank()) {
+            dataJob?.cancel()
+            _uiState.update { it.copy(isLoading = false) }
+            return
+        }
 
         _uiState.update { it.copy(isLoading = true) }
         dataJob?.cancel()

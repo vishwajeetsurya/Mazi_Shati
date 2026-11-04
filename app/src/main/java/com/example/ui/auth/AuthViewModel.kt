@@ -12,11 +12,7 @@ import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.ThemeMode
 import com.example.ui.i18n.getAppStrings
-import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -256,14 +252,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Registration Flow (Pseudo-Email Workaround + Firestore `/users/{userId}` Migration):
+     * Registration Flow:
      * 1. Validates Name, 10-digit Phone, and 4-to-6 digit PIN.
-     * 2. Converts Phone (`9876543210`) -> Pseudo-Email (`9876543210@smartkrushi.app`).
-     * 3. Converts PIN to a Firebase-compliant >=6 char password (`toFirebasePassword(pin)`).
-     * 4. Registers with Firebase `createUserWithEmailAndPassword(pseudoEmail, firebasePassword)`.
-     * 5. If mobile number is already registered (`FirebaseAuthUserCollisionException`), shows a clear
-     *    "This mobile number is already registered. Please log in with your PIN." message and pre-fills login phone.
-     * 6. Saves User Profile (Name, Phone, Village) to both Firebase Auth `displayName` and Firestore `/users/{userId}`.
+     * 2. Saves hashed PIN & Farmer Profile to local UserPreferencesRepository.
+     * 3. If a Google Firebase Auth session is active, syncs Farmer Profile to Firebase Auth displayName and Firestore `/users/{userId}`.
      */
     fun onRegisterSubmit() {
         val current = _uiState.value
@@ -314,39 +306,37 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val pseudoEmail = UserPreferencesRepository.toPseudoEmail(phone)
-        val firebasePassword = UserPreferencesRepository.toFirebasePassword(pin)
-
         _uiState.update { it.copy(isLoading = true, errorMessageRes = null, errorMessage = null) }
         viewModelScope.launch {
             try {
-                // 1. Register using Firebase Email/Password Auth with pseudo-email and derived PIN password
-                val authResult = firebaseAuth
-                    .createUserWithEmailAndPassword(pseudoEmail, firebasePassword)
-                    .await()
+                val user = try { firebaseAuth.currentUser } catch (_: Exception) { null }
+                val uid = user?.uid ?: "uid_$phone"
 
-                val user = authResult.user ?: firebaseAuth.currentUser
-                val uid = user?.uid
-                    ?: throw IllegalStateException("Firebase Auth UID unavailable after registration.")
-
-                // 2. Also store Name|Village in FirebaseAuth displayName as an instant cloud backup
-                try {
-                    val profileUpdates = UserProfileChangeRequest.Builder()
-                        .setDisplayName("$name|$village")
-                        .build()
-                    user.updateProfile(profileUpdates).await()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Optional displayName update skipped: ${e.message}")
+                if (user != null) {
+                    try {
+                        val profileUpdates = UserProfileChangeRequest.Builder()
+                            .setDisplayName("$name|$village")
+                            .build()
+                        user.updateProfile(profileUpdates).await()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Optional displayName update skipped: ${e.message}")
+                    }
+                    repository.saveProfileToFirestore(
+                        userId = uid,
+                        farmerName = name,
+                        phoneNumber = phone,
+                        village = village,
+                        pin = pin
+                    )
+                } else {
+                    repository.saveRegistration(
+                        farmerName = name,
+                        phoneNumber = phone,
+                        village = village,
+                        pin = pin,
+                        uid = uid
+                    )
                 }
-
-                // 3. Save profile (Name, Phone, Village) to Firestore `/users/{userId}` and local cache
-                repository.saveProfileToFirestore(
-                    userId = uid,
-                    farmerName = name,
-                    phoneNumber = phone,
-                    village = village,
-                    pin = pin
-                )
 
                 _uiState.update {
                     it.copy(
@@ -364,39 +354,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         successMessageRes = R.string.msg_registration_success
                     )
                 }
-            } catch (e: FirebaseAuthUserCollisionException) {
-                Log.w(TAG, "Mobile number $phone ($pseudoEmail) is already registered in Firebase Auth", e)
+            } catch (e: Exception) {
+                Log.e(TAG, "Registration failed for $phone", e)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        regPhoneErrorRes = R.string.err_phone_already_registered,
-                        errorMessageRes = R.string.err_phone_already_registered,
-                        errorMessage = null,
-                        loginPhoneInput = phone
+                        errorMessageRes = R.string.err_auth_failed,
+                        errorMessage = e.localizedMessage
                     )
-                }
-            } catch (e: Exception) {
-                val isAlreadyInUse = e.message?.contains("already in use", ignoreCase = true) == true ||
-                    e.message?.contains("EMAIL_EXISTS", ignoreCase = true) == true
-                if (isAlreadyInUse) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            regPhoneErrorRes = R.string.err_phone_already_registered,
-                            errorMessageRes = R.string.err_phone_already_registered,
-                            errorMessage = null,
-                            loginPhoneInput = phone
-                        )
-                    }
-                } else {
-                    Log.e(TAG, "Firebase pseudo-email registration failed for $pseudoEmail", e)
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessageRes = R.string.err_auth_failed,
-                            errorMessage = e.localizedMessage
-                        )
-                    }
                 }
             }
         }
@@ -428,31 +393,9 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Attempts sign-in using `toFirebasePassword(pin)` first, and if the user previously registered
-     * before prefixing (with a raw 6-digit PIN), automatically falls back to raw `pin`.
-     */
-    private suspend fun signInWithPinFallback(pseudoEmail: String, rawPin: String): AuthResult {
-        val prefixedPassword = UserPreferencesRepository.toFirebasePassword(rawPin)
-        return try {
-            firebaseAuth.signInWithEmailAndPassword(pseudoEmail, prefixedPassword).await()
-        } catch (e: FirebaseAuthInvalidCredentialsException) {
-            if (rawPin.length >= 6) {
-                // Fallback for accounts registered with raw 6-digit PIN
-                firebaseAuth.signInWithEmailAndPassword(pseudoEmail, rawPin).await()
-            } else {
-                throw e
-            }
-        }
-    }
-
-    /**
-     * Login Flow (Pseudo-Email Workaround + Firestore `/users/{userId}` Lookup & Auto-Recovery):
-     * 1. Converts Phone (`9876543210`) -> Pseudo-Email (`9876543210@smartkrushi.app`).
-     * 2. Authenticates via Firebase `signInWithPinFallback(pseudoEmail, pin)`.
-     * 3. Queries `/users/{userId}` in Firestore.
-     * 4. Even if app data was cleared and `/users/{userId}` was missing or unreachable, recovers
-     *    profile from FirebaseAuth `displayName` or phone number, repairs `/users/{userId}` in Firestore,
-     *    and routes directly to the Dashboard (NEVER falsely says "No account found" once Firebase Auth succeeds).
+     * Login Flow:
+     * 1. Verifies 10-digit Phone and 4-to-6 digit PIN against local cryptographic hash or active Google Firebase session.
+     * 2. If a Google Firebase Auth session is active, syncs `/users/{userId}` profile from Firestore.
      */
     fun onLoginSubmit() {
         val current = _uiState.value
@@ -485,107 +428,27 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val pseudoEmail = UserPreferencesRepository.toPseudoEmail(phone)
         _uiState.update { it.copy(isLoading = true, errorMessageRes = null, errorMessage = null) }
 
         viewModelScope.launch {
             try {
-                // 1. Sign in via Firebase Email/Password Auth (supports both prefixed and legacy 6-digit PINs)
-                val authResult = signInWithPinFallback(pseudoEmail, pin)
-                val user = authResult.user ?: firebaseAuth.currentUser
-                val uid = user?.uid
-                    ?: throw IllegalStateException("Firebase Auth UID unavailable after login.")
+                val localProfile = repository.userProfile.value
+                val currentUser = try { firebaseAuth.currentUser } catch (_: Exception) { null }
 
-                // 2. Query `/users/{userId}` document from Firestore
-                val cloudProfile = repository.fetchProfileFromFirestore(
-                    userId = uid,
-                    fallbackPhone = phone
-                )
-
-                if (cloudProfile != null) {
-                    // Cache hashed PIN locally and route directly to dashboard
-                    repository.saveRegistration(
-                        farmerName = cloudProfile.farmerName,
-                        phoneNumber = cloudProfile.phoneNumber.ifBlank { phone },
-                        village = cloudProfile.village,
-                        pin = pin,
-                        uid = uid
-                    )
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isRegistered = true,
-                            isAuthenticated = true,
-                            registeredFarmerName = cloudProfile.farmerName,
-                            registeredPhone = cloudProfile.phoneNumber.ifBlank { phone },
-                            registeredVillage = cloudProfile.village,
-                            loginPinInput = "",
-                            errorMessageRes = null,
-                            errorMessage = null
-                        )
+                if (localProfile.hasPin && localProfile.phoneNumber == phone) {
+                    if (!repository.verifyPin(pin)) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                loginPinInput = "",
+                                loginPinErrorRes = R.string.err_wrong_pin,
+                                errorMessageRes = R.string.err_wrong_pin,
+                                errorMessage = null
+                            )
+                        }
+                        return@launch
                     }
-                } else {
-                    // Firebase Auth succeeded, so this account DOES exist!
-                    // Recover name & village from FirebaseAuth displayName or local profile, sync to Firestore, and log in!
-                    val displayParts = user.displayName?.split("|") ?: emptyList()
-                    val localProfile = repository.userProfile.value
-                    val recoveredName = displayParts.getOrNull(0)?.takeIf { it.isNotBlank() }
-                        ?: localProfile.farmerName.takeIf { it.isNotBlank() }
-                        ?: "Farmer ($phone)"
-                    val recoveredVillage = displayParts.getOrNull(1)?.takeIf { it.isNotBlank() }
-                        ?: localProfile.village
-
-                    repository.saveProfileToFirestore(
-                        userId = uid,
-                        farmerName = recoveredName,
-                        phoneNumber = phone,
-                        village = recoveredVillage,
-                        pin = pin
-                    )
-
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isRegistered = true,
-                            isAuthenticated = true,
-                            registeredFarmerName = recoveredName,
-                            registeredPhone = phone,
-                            registeredVillage = recoveredVillage,
-                            loginPinInput = "",
-                            errorMessageRes = null,
-                            errorMessage = null
-                        )
-                    }
-                }
-            } catch (e: FirebaseAuthInvalidUserException) {
-                // Only when Firebase Auth explicitly says USER_NOT_FOUND do we guide to Register
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        selectedTab = AuthTab.REGISTER,
-                        regPhoneInput = phone,
-                        loginPinInput = "",
-                        errorMessageRes = R.string.err_no_account_found,
-                        errorMessage = null
-                    )
-                }
-            } catch (e: FirebaseAuthInvalidCredentialsException) {
-                Log.w(TAG, "Invalid PIN or credentials for $pseudoEmail", e)
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        loginPinInput = "",
-                        loginPinErrorRes = R.string.err_wrong_pin,
-                        errorMessageRes = R.string.err_wrong_pin,
-                        errorMessage = null
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Firebase pseudo-email sign-in failed for $pseudoEmail", e)
-                val msg = e.message.orEmpty()
-                val isUserNotFound = msg.contains("USER_NOT_FOUND", ignoreCase = true) ||
-                    msg.contains("no user record", ignoreCase = true)
-                if (isUserNotFound) {
+                } else if (!localProfile.isRegistered && currentUser == null) {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -596,7 +459,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null
                         )
                     }
-                } else {
+                    return@launch
+                } else if (localProfile.hasPin && !repository.verifyPin(pin)) {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -606,6 +470,51 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null
                         )
                     }
+                    return@launch
+                }
+
+                val uid = currentUser?.uid ?: localProfile.uid.ifBlank { "uid_$phone" }
+                val cloudProfile = if (currentUser != null) {
+                    repository.fetchProfileFromFirestore(userId = currentUser.uid, fallbackPhone = phone)
+                } else null
+
+                val resolvedName = cloudProfile?.farmerName?.takeIf { it.isNotBlank() }
+                    ?: localProfile.farmerName.takeIf { it.isNotBlank() }
+                    ?: "Farmer ($phone)"
+                val resolvedVillage = cloudProfile?.village?.takeIf { it.isNotBlank() }
+                    ?: localProfile.village
+
+                repository.saveRegistration(
+                    farmerName = resolvedName,
+                    phoneNumber = phone,
+                    village = resolvedVillage,
+                    pin = pin,
+                    uid = uid
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRegistered = true,
+                        isAuthenticated = true,
+                        registeredFarmerName = resolvedName,
+                        registeredPhone = phone,
+                        registeredVillage = resolvedVillage,
+                        loginPinInput = "",
+                        errorMessageRes = null,
+                        errorMessage = null
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "PIN login failed for $phone", e)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        loginPinInput = "",
+                        loginPinErrorRes = R.string.err_wrong_pin,
+                        errorMessageRes = R.string.err_wrong_pin,
+                        errorMessage = null
+                    )
                 }
             }
         }

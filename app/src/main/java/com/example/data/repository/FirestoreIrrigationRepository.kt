@@ -43,19 +43,20 @@ class FirestoreIrrigationRepository(
         farmId: String? = null,
         sessionId: String? = null
     ): Flow<List<IrrigationRecord>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
 
+        val path = "users/$ownerUid/irrigationRecords"
         val query = firestore.collection("users")
             .document(ownerUid)
             .collection("irrigationRecords")
 
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.e(TAG, "Error listening for irrigation records: ${error.message}", error)
+                handleFirestoreError(error, OperationType.LIST, path)
                 trySend(emptyList())
                 return@addSnapshotListener
             }

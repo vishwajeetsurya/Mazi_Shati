@@ -31,7 +31,9 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = StoneTextSecondaryLight,
     outline = StoneBorderLight,
     outlineVariant = StoneBorderLight,
-    error = FarmErrorRed
+    error = FarmErrorRed,
+    errorContainer = StatusErrorBgLight,
+    onErrorContainer = StatusErrorTextLight
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -55,10 +57,17 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = StoneTextSecondaryDark,
     outline = StoneBorderDark,
     outlineVariant = StoneBorderDark,
-    error = FarmErrorRed
+    error = StatusErrorTextDark,
+    errorContainer = StatusErrorBgDark,
+    onErrorContainer = StatusErrorTextDark
 )
 
-private val AppShapes = Shapes(
+// Section 1.2 Shapes:
+// - Input radius: 12dp (small)
+// - Icon containers: 14-16dp
+// - Standard card radius: 16dp (medium)
+// - Large hero card radius: 24dp (large)
+val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),

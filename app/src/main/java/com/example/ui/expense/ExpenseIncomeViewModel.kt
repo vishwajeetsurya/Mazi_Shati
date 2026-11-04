@@ -151,8 +151,8 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
         if (user != null) {
-            val uid = userPrefsRepo.resolveEffectiveUid()
-            if (activeUserId != uid) {
+            val uid = userPrefsRepo.resolveAuthenticatedUid()
+            if (uid.isNotBlank() && activeUserId != uid) {
                 activeUserId = uid
                 startObserving(uid)
             }
@@ -229,16 +229,19 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
     init {
         viewModelScope.launch {
             userPrefsRepo.userProfile.collect {
-                val uid = userPrefsRepo.resolveEffectiveUid()
+                val uid = userPrefsRepo.resolveAuthenticatedUid()
                 if (uid.isNotBlank() && activeUserId != uid) {
                     activeUserId = uid
                     startObserving(uid)
+                } else if (uid.isBlank() && activeUserId != null) {
+                    activeUserId = null
+                    stopObserving()
                 }
             }
         }
         try {
             auth.addAuthStateListener(authStateListener)
-            val uid = userPrefsRepo.resolveEffectiveUid()
+            val uid = userPrefsRepo.resolveAuthenticatedUid()
             if (uid.isNotBlank() && activeUserId != uid) {
                 activeUserId = uid
                 startObserving(uid)

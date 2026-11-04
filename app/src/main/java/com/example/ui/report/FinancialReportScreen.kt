@@ -1,32 +1,34 @@
 package com.example.ui.report
 
 import android.content.Intent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,14 +38,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,9 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,7 +72,14 @@ import com.example.domain.report.FinancialCategoryChartPoint
 import com.example.domain.report.FinancialChartDataEngine
 import com.example.domain.report.FinancialMonthChartPoint
 import com.example.domain.report.ReportPdfExporter
+import com.example.ui.components.BadgeStatus
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HeroKpiCard
 import com.example.ui.components.KrushiFeatureTopBar
+import com.example.ui.components.KrushiHeroMetric
+import com.example.ui.components.ProfileAvatar
+import com.example.ui.components.StandardTonalCard
+import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.AppLanguage
 import java.text.NumberFormat
 import java.util.Locale
@@ -93,62 +101,70 @@ fun FinancialReportScreen(
     val pdfErrorPrefix = stringResource(id = R.string.report_pdf_error_prefix)
     val shareChooserTitle = stringResource(id = R.string.report_share_chooser_title)
 
+    val triggerPdfExport: () -> Unit = {
+        try {
+            val farmName = state.farms.firstOrNull { it.id == state.selectedFarmId }?.farmName
+            val pair = ReportPdfExporter.generatePdfReport(
+                context = context,
+                reportData = state.reportData,
+                farmName = farmName,
+                isMarathi = isMarathi
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, pair.second)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, pdfChooserTitle))
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(
+                context,
+                "$pdfErrorPrefix ${e.message}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val triggerShareText: () -> Unit = {
+        val summaryText = buildReportShareText(state.reportData, currencyFormat)
+        val sendIntent = Intent().apply {
+            action = Intent.ACTION_SEND
+            putExtra(Intent.EXTRA_TEXT, summaryText)
+            type = "text/plain"
+        }
+        val shareIntent = Intent.createChooser(sendIntent, shareChooserTitle)
+        context.startActivity(shareIntent)
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             KrushiFeatureTopBar(
                 title = stringResource(id = R.string.reports_title),
+                subtitle = if (isMarathi) "एकूण नफा, पीक कामगिरी आणि बटाई हिशोब" else "Analytics, P&L breakdown, Batai settlement & PDF export",
                 onBack = onBackClick,
                 backDescription = stringResource(id = R.string.back),
                 backModifier = Modifier.testTag("report_back_button"),
                 actions = {
                     IconButton(
-                        onClick = {
-                            try {
-                                val farmName = state.farms.firstOrNull { it.id == state.selectedFarmId }?.farmName
-                                val pair = ReportPdfExporter.generatePdfReport(
-                                    context = context,
-                                    reportData = state.reportData,
-                                    farmName = farmName,
-                                    isMarathi = isMarathi
-                                )
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/pdf"
-                                    putExtra(Intent.EXTRA_STREAM, pair.second)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, pdfChooserTitle))
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "$pdfErrorPrefix ${e.message}",
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        },
+                        onClick = triggerPdfExport,
                         modifier = Modifier.testTag("export_pdf_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = stringResource(id = R.string.export_pdf)
+                            contentDescription = stringResource(id = R.string.export_pdf),
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     IconButton(
-                        onClick = {
-                            val summaryText = buildReportShareText(state.reportData, currencyFormat)
-                            val sendIntent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(Intent.EXTRA_TEXT, summaryText)
-                                type = "text/plain"
-                            }
-                            val shareIntent = Intent.createChooser(sendIntent, shareChooserTitle)
-                            context.startActivity(shareIntent)
-                        },
+                        onClick = triggerShareText,
                         modifier = Modifier.testTag("share_report_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
-                            contentDescription = stringResource(id = R.string.share)
+                            contentDescription = stringResource(id = R.string.share),
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -160,23 +176,26 @@ fun FinancialReportScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            TabRow(selectedTabIndex = selectedTabIndex) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
                 Tab(
                     selected = selectedTabIndex == 0,
                     onClick = { selectedTabIndex = 0 },
-                    text = { Text(stringResource(id = R.string.report_tab_pnl)) },
+                    text = { Text(stringResource(id = R.string.report_tab_pnl), fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.Assessment, contentDescription = null) }
                 )
                 Tab(
                     selected = selectedTabIndex == 1,
                     onClick = { selectedTabIndex = 1 },
-                    text = { Text(stringResource(id = R.string.report_tab_crop)) },
+                    text = { Text(stringResource(id = R.string.report_tab_crop), fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.AccountBalance, contentDescription = null) }
                 )
                 Tab(
                     selected = selectedTabIndex == 2,
                     onClick = { selectedTabIndex = 2 },
-                    text = { Text(stringResource(id = R.string.report_tab_batai)) },
+                    text = { Text(stringResource(id = R.string.report_tab_batai), fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.Handshake, contentDescription = null) }
                 )
             }
@@ -198,14 +217,48 @@ fun FinancialReportScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 600.dp)
-                            .padding(16.dp),
+                            .widthIn(max = 640.dp),
+                        contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        // Analytics Hero KPI Card (Section 4.8)
+                        item {
+                            val report = state.reportData
+                            val roiText = report.overallRoiPercentage?.let {
+                                "${String.format(Locale.US, "%.1f", it)}%"
+                            } ?: "—"
+
+                            HeroKpiCard(
+                                title = stringResource(id = R.string.report_financial_overview_title),
+                                subtitle = if (isMarathi) "एकूण उत्पन्न, खर्च आणि निव्वळ नफा (ROI: $roiText)" else "Total Income, Outlay & Net Profit (ROI: $roiText)",
+                                metrics = listOf(
+                                    KrushiHeroMetric(
+                                        value = currencyFormat.format(report.netSalesPaise / 100.0).substringBefore("."),
+                                        label = if (isMarathi) "एकूण उत्पन्न" else "Total Income",
+                                        icon = Icons.Default.TrendingUp
+                                    ),
+                                    KrushiHeroMetric(
+                                        value = currencyFormat.format(report.totalCostPaise / 100.0).substringBefore("."),
+                                        label = if (isMarathi) "एकूण खर्च" else "Total Expense",
+                                        icon = Icons.Default.AccountBalanceWallet
+                                    ),
+                                    KrushiHeroMetric(
+                                        value = currencyFormat.format(report.netProfitPaise / 100.0).substringBefore("."),
+                                        label = if (isMarathi) "निव्वळ नफा" else "Net Profit",
+                                        icon = Icons.Default.Assessment
+                                    )
+                                )
+                            )
+                        }
+
+                        // Report Filter Card + Quick Export Actions (Section 4.9)
                         item {
                             ReportFilterCard(
                                 state = state,
-                                viewModel = viewModel
+                                viewModel = viewModel,
+                                isMarathi = isMarathi,
+                                onExportPdf = triggerPdfExport,
+                                onShareReport = triggerShareText
                             )
                         }
 
@@ -246,16 +299,11 @@ fun FinancialReportScreen(
                                 val plotSummaries = state.reportData.plotSummaries
                                 if (cropSummaries.isEmpty() && plotSummaries.isEmpty()) {
                                     item {
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                                        ) {
-                                            Text(
-                                                text = stringResource(id = R.string.report_no_crop_data),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.padding(16.dp)
-                                            )
-                                        }
+                                        EmptyStateCard(
+                                            icon = Icons.Default.AccountBalance,
+                                            title = stringResource(id = R.string.report_no_crop_data),
+                                            subtitle = if (isMarathi) "पिकानिहाय खर्च आणि उत्पन्न पाहण्यासाठी पिकांची नोंद करा." else "Add crops, expenses, and sales to see crop-wise profitability."
+                                        )
                                     }
                                 } else {
                                     if (cropSummaries.isNotEmpty()) {
@@ -305,7 +353,11 @@ fun FinancialReportScreen(
                                 val bataiSummaries = state.reportData.bataiSummaries
                                 if (bataiSummaries.isEmpty()) {
                                     item {
-                                        Text(stringResource(id = R.string.report_no_batai_agreements))
+                                        EmptyStateCard(
+                                            icon = Icons.Default.Handshake,
+                                            title = stringResource(id = R.string.report_no_batai_agreements),
+                                            subtitle = if (isMarathi) "बटाईदार करार जोडल्यास येथे संपूर्ण हिशोब दिसेल." else "Create a Batai agreement to view partner revenue and settlement breakdowns."
+                                        )
                                     }
                                 } else {
                                     item {
@@ -348,15 +400,15 @@ private fun FinancialChartCard(
     isMarathi: Boolean,
     showDonut: Boolean = false
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (points.isEmpty()) {
-                Text(stringResource(R.string.report_chart_no_data), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.report_chart_no_data),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else {
                 if (showDonut) CostCategoryDonut(points, currencyFormat, isMarathi)
                 val maximum = points.maxOf { kotlin.math.abs(it.amountPaise.toDouble()) }.coerceAtLeast(1.0)
@@ -397,7 +449,11 @@ private fun CostCategoryDonut(
         MaterialTheme.colorScheme.error,
         MaterialTheme.colorScheme.primaryContainer
     )
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(modifier = Modifier.size(144.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = size.minDimension * 0.18f
@@ -420,20 +476,42 @@ private fun CostCategoryDonut(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (isMarathi) "एकूण खर्च" else "Total cost", style = MaterialTheme.typography.labelSmall)
-                Text(currencyFormat.format(total / 100.0), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    currencyFormat.format(total / 100.0).substringBefore("."),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             slices.take(5).forEachIndexed { index, point ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(palette[index % palette.size]))
-                    val label = if (isMarathi) ExpenseCategory.values().firstOrNull { it.name == point.category }?.labelMr ?: point.label else point.label
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(palette[index % palette.size])
+                    )
+                    val label = if (isMarathi) {
+                        ExpenseCategory.values().firstOrNull { it.name == point.category }?.labelMr ?: point.label
+                    } else point.label
                     Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f), maxLines = 1)
-                    Text(currencyFormat.format(point.amountPaise / 100.0), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                    Text(
+                        currencyFormat.format(point.amountPaise / 100.0),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
             if (slices.size > 5) {
-                Text("+${slices.size - 5} ${if (isMarathi) "इतर" else "more"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "+${slices.size - 5} ${if (isMarathi) "इतर" else "more"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -444,15 +522,19 @@ private fun MonthlyTrendChartCard(
     points: List<FinancialMonthChartPoint>,
     currencyFormat: NumberFormat
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.report_chart_monthly_trend), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                stringResource(R.string.report_chart_monthly_trend),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             if (points.isEmpty()) {
-                Text(stringResource(R.string.report_chart_no_data), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.report_chart_no_data),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else {
                 val maximum = points.maxOf { maxOf(it.revenuePaise, it.costPaise).toDouble() }.coerceAtLeast(1.0)
                 points.forEach { point ->
@@ -485,7 +567,7 @@ private fun ChartBarRow(
     color: Color,
     currencyFormat: NumberFormat
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             Text(
@@ -515,14 +597,13 @@ private fun ChartBarRow(
 @Composable
 private fun ReportFilterCard(
     state: FinancialReportUiState,
-    viewModel: FinancialReportViewModel
+    viewModel: FinancialReportViewModel,
+    isMarathi: Boolean,
+    onExportPdf: () -> Unit,
+    onShareReport: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = stringResource(id = R.string.report_filters_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -543,6 +624,7 @@ private fun ReportFilterCard(
                     readOnly = true,
                     label = { Text(stringResource(id = R.string.filter_by_farm)) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = farmExpanded) },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .menuAnchor()
@@ -585,6 +667,7 @@ private fun ReportFilterCard(
                         readOnly = true,
                         label = { Text(stringResource(id = R.string.filter_by_plot)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = plotExpanded) },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor()
@@ -612,6 +695,31 @@ private fun ReportFilterCard(
                     }
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onExportPdf,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isMarathi) "PDF अहवाल" else "Export PDF", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onShareReport,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isMarathi) "शेअर करा" else "Share Report", fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -621,24 +729,30 @@ private fun OverallPnlSummaryCard(
     report: CompleteFinancialReportData,
     currencyFormat: NumberFormat
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = stringResource(id = R.string.report_financial_overview_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(id = R.string.report_financial_overview_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                StatusBadge(
+                    label = if (report.netProfitPaise >= 0) "PROFITABLE" else "DEFICIT",
+                    status = if (report.netProfitPaise >= 0) BadgeStatus.SUCCESS else BadgeStatus.ERROR
+                )
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(id = R.string.report_gross_crop_sales), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(id = R.string.report_gross_crop_sales), style = MaterialTheme.typography.bodyMedium)
                 Text(
                     text = currencyFormat.format(report.grossSalesPaise / 100.0),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -646,12 +760,12 @@ private fun OverallPnlSummaryCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     stringResource(id = R.string.report_sales_deductions),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
                 Text(
                     text = currencyFormat.format(report.salesDeductionsPaise / 100.0),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -670,7 +784,7 @@ private fun OverallPnlSummaryCard(
                 )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(id = R.string.report_cash_received), style = MaterialTheme.typography.bodyMedium)
@@ -695,7 +809,7 @@ private fun OverallPnlSummaryCard(
                 )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(id = R.string.report_allocated_expenses), style = MaterialTheme.typography.bodyMedium)
@@ -777,15 +891,15 @@ private fun OverallPnlSummaryCard(
                 )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
             val isProfitable = report.netProfitPaise >= 0
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (isProfitable) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isProfitable) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.errorContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -796,27 +910,28 @@ private fun OverallPnlSummaryCard(
                             } else {
                                 stringResource(id = R.string.report_net_loss)
                             },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = currencyFormat.format(report.netProfitPaise / 100.0),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isProfitable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                     }
 
                     if (report.overallRoiPercentage != null) {
                         Text(
                             text = "${stringResource(id = R.string.report_roi_label)} ${String.format(Locale.US, "%.1f", report.overallRoiPercentage)}%",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
             Text(
                 stringResource(id = R.string.report_inventory_ledger_title),
@@ -850,7 +965,7 @@ private fun OverallPnlSummaryCard(
             }
 
             if (report.buyerSummaries.isNotEmpty()) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
                 Text(
                     stringResource(id = R.string.report_buyer_receivables_title),
@@ -878,12 +993,8 @@ private fun PlotPnlCard(
     summary: com.example.domain.report.PlotFinancialSummary,
     currencyFormat: NumberFormat
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -893,33 +1004,25 @@ private fun PlotPnlCard(
                     Text(
                         text = "${stringResource(id = R.string.irrigation_plot_prefix)} ${summary.plotName}",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "${stringResource(id = R.string.irrigation_crop_prefix)} ${summary.cropNames.joinToString(", ")} (${summary.totalAreaAcres} ${stringResource(id = R.string.report_acres_suffix)})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primary
-                ) {
-                    Text(
-                        text = if (summary.cropCount > 1) {
-                            stringResource(id = R.string.report_intercrop_combined_badge)
-                        } else {
-                            stringResource(id = R.string.report_plot_total_badge)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                StatusBadge(
+                    label = if (summary.cropCount > 1) {
+                        stringResource(id = R.string.report_intercrop_combined_badge)
+                    } else {
+                        stringResource(id = R.string.report_plot_total_badge)
+                    },
+                    status = BadgeStatus.INFO
+                )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            HorizontalDivider()
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(id = R.string.report_total_combined_revenue), style = MaterialTheme.typography.bodyMedium)
@@ -957,15 +1060,12 @@ private fun CropPnlCard(
     summary: CropFinancialSummary,
     currencyFormat: NumberFormat
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = summary.cropName,
@@ -973,9 +1073,9 @@ private fun CropPnlCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Text(
-                    text = "${summary.allocatedAreaAcres} ${stringResource(id = R.string.report_acres_suffix)}",
-                    style = MaterialTheme.typography.labelMedium
+                StatusBadge(
+                    label = "${summary.allocatedAreaAcres} ${stringResource(id = R.string.report_acres_suffix)}",
+                    status = BadgeStatus.SUCCESS
                 )
             }
 
@@ -1007,7 +1107,8 @@ private fun CropPnlCard(
                 Text(
                     text = "${stringResource(id = R.string.report_profit_per_acre)} ${currencyFormat.format(summary.profitPerAcreRupees)}",
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1019,36 +1120,66 @@ private fun BataiSettlementCard(
     summary: BataiReportSummary,
     currencyFormat: NumberFormat
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = stringResource(id = R.string.report_batai_breakdown_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.tertiary
-            )
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ProfileAvatar(name = summary.partnerName, size = 40.dp)
+                    Column {
+                        Text(
+                            text = summary.partnerName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = stringResource(id = R.string.report_batai_breakdown_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                StatusBadge(
+                    label = "${summary.ownerProfitPercentage}% / ${summary.partnerProfitPercentage}%",
+                    status = BadgeStatus.INFO
+                )
+            }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(id = R.string.report_agreement_partner), style = MaterialTheme.typography.bodyMedium)
-                Text(summary.partnerName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            // Visual Revenue Share Bar
+            val ownerRatio = (summary.ownerProfitPercentage.toFloat() / 100f).coerceIn(0.05f, 0.95f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(ownerRatio)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("${stringResource(id = R.string.report_owner_revenue_share)} (${summary.ownerProfitPercentage}%):", style = MaterialTheme.typography.bodyMedium)
-                Text(currencyFormat.format(summary.ownerRevenueSharePaise / 100.0), style = MaterialTheme.typography.bodyMedium)
+                Text(currencyFormat.format(summary.ownerRevenueSharePaise / 100.0), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("${stringResource(id = R.string.report_partner_revenue_share)} (${summary.partnerProfitPercentage}%):", style = MaterialTheme.typography.bodyMedium)
-                Text(currencyFormat.format(summary.partnerRevenueSharePaise / 100.0), style = MaterialTheme.typography.bodyMedium)
+                Text(currencyFormat.format(summary.partnerRevenueSharePaise / 100.0), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
 
             if (summary.ownerRevenueCashReceivedPaise > 0L || summary.partnerRevenueCashReceivedPaise > 0L) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.report_owner_receipts), style = MaterialTheme.typography.bodySmall)
                     Text(currencyFormat.format(summary.ownerRevenueCashReceivedPaise / 100.0), style = MaterialTheme.typography.bodySmall)
@@ -1071,7 +1202,7 @@ private fun BataiSettlementCard(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider()
 
             Text(
                 stringResource(id = R.string.report_expense_resp_header),
@@ -1100,7 +1231,7 @@ private fun BataiSettlementCard(
             }
 
             if (summary.partnerFamilyLabourIncomePaise > 0L) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider()
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(id = R.string.report_partner_family_earned), style = MaterialTheme.typography.bodySmall)
                     Text(currencyFormat.format(summary.partnerFamilyLabourIncomePaise / 100.0), style = MaterialTheme.typography.bodySmall)
@@ -1171,7 +1302,7 @@ private fun BataiSettlementCard(
             }
 
             if (summary.ownerLabourAdvancePaise > 0L || summary.partnerLabourAdvancePaise > 0L) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider()
                 if (summary.ownerLabourAdvancePaise > 0L) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.report_owner_labour_advance), style = MaterialTheme.typography.bodySmall)
@@ -1186,11 +1317,11 @@ private fun BataiSettlementCard(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider()
 
             if (!summary.isRuleConfigured) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1205,21 +1336,22 @@ private fun BataiSettlementCard(
             }
 
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(id = R.string.report_net_settlement_summary),
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = summary.settlementNoteEn,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }

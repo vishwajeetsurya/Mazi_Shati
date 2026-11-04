@@ -127,18 +127,18 @@ class HarvestSaleViewModel(application: Application) : AndroidViewModel(applicat
         FirebaseAuth.getInstance()
     }
 
-    private val _uidFlow = MutableStateFlow(userPrefsRepo.resolveEffectiveUid())
+    private val _uidFlow = MutableStateFlow(userPrefsRepo.resolveAuthenticatedUid())
     private val currentUid: String
-        get() = _uidFlow.value
+        get() = _uidFlow.value.ifBlank { userPrefsRepo.resolveEffectiveUid() }
 
-    private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-        _uidFlow.value = userPrefsRepo.resolveEffectiveUid()
+    private val authStateListener = FirebaseAuth.AuthStateListener { _ ->
+        _uidFlow.value = userPrefsRepo.resolveAuthenticatedUid()
     }
 
     init {
         viewModelScope.launch {
             userPrefsRepo.userProfile.collect {
-                _uidFlow.value = userPrefsRepo.resolveEffectiveUid()
+                _uidFlow.value = userPrefsRepo.resolveAuthenticatedUid()
             }
         }
         try {

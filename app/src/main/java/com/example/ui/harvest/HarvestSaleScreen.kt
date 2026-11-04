@@ -2,7 +2,6 @@ package com.example.ui.harvest
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +13,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MonetizationOn
@@ -36,8 +35,6 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,8 +52,6 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,12 +61,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.harvest.Buyer
 import com.example.data.model.harvest.Harvest
 import com.example.data.model.harvest.HarvestLot
@@ -79,9 +73,15 @@ import com.example.data.model.harvest.ProduceUnit
 import com.example.data.model.harvest.Sale
 import com.example.data.model.harvest.SalePaymentStatus
 import com.example.ui.auth.AuthUiState
+import com.example.ui.components.BadgeStatus
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HeroKpiCard
 import com.example.ui.components.KrushiFeatureTopBar
+import com.example.ui.components.KrushiHeroMetric
 import com.example.ui.components.NumberedFormSection
-import com.example.ui.theme.Krushi700
+import com.example.ui.components.ProfileAvatar
+import com.example.ui.components.StandardTonalCard
+import com.example.ui.components.StatusBadge
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,9 +112,11 @@ fun HarvestSaleScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             KrushiFeatureTopBar(
                 title = strings.harvestSaleTitle,
+                subtitle = if (isMarathi) "काढणी, शेतमाल साठा आणि विक्री व्यवहार" else "Harvest yield, produce lots, buyers & sales",
                 onBack = onBackClick,
                 backModifier = Modifier.testTag("back_button")
             )
@@ -124,6 +126,7 @@ fun HarvestSaleScreen(
                 0 -> {
                     FloatingActionButton(
                         onClick = { viewModel.clearMessages(); showAddHarvestDialog = true },
+                        shape = RoundedCornerShape(16.dp),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("add_harvest_fab")
@@ -141,8 +144,9 @@ fun HarvestSaleScreen(
                 2 -> {
                     FloatingActionButton(
                         onClick = { viewModel.clearMessages(); showAddBuyerDialog = true },
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("add_buyer_fab")
                     ) {
                         Row(
@@ -158,8 +162,9 @@ fun HarvestSaleScreen(
                 3 -> {
                     FloatingActionButton(
                         onClick = { viewModel.clearMessages(); showRecordSaleDialog = true },
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("record_sale_fab")
                     ) {
                         Row(
@@ -180,7 +185,6 @@ fun HarvestSaleScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Success & Error Banners
             AnimatedVisibility(visible = state.errorMessage != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -247,74 +251,76 @@ fun HarvestSaleScreen(
                 }
             }
 
-            // Tabs
             ScrollableTabRow(
                 selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
                 edgePadding = 16.dp
             ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text(strings.harvestsTab, fontWeight = FontWeight.Bold) },
+                    text = { Text(strings.harvestsTab, fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier.testTag("tab_harvests")
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text(strings.stockLotsTab, fontWeight = FontWeight.Bold) },
+                    text = { Text(strings.stockLotsTab, fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier.testTag("tab_stock_lots")
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text(strings.buyersTab, fontWeight = FontWeight.Bold) },
+                    text = { Text(strings.buyersTab, fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier.testTag("tab_buyers")
                 )
                 Tab(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    text = { Text(strings.salesTab, fontWeight = FontWeight.Bold) },
+                    text = { Text(strings.salesTab, fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier.testTag("tab_sales")
                 )
             }
 
-            // Tab Content
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(16.dp),
+                contentAlignment = Alignment.TopCenter
             ) {
-                when (selectedTab) {
-                    0 -> HarvestsTabContent(
-                        state = state,
-                        strings = strings,
-                        dateFormat = dateFormat,
-                        onEditHarvest = {
-                            viewModel.startEditHarvest(it)
-                            viewModel.clearMessages()
-                            showAddHarvestDialog = true
-                        },
-                        onDeleteHarvest = { viewModel.deleteHarvest(it.id) }
-                    )
-                    1 -> ProduceStockTabContent(state = state, strings = strings)
-                    2 -> BuyersTabContent(
-                        state = state,
-                        strings = strings,
-                        onEditBuyer = {
-                            viewModel.startEditBuyer(it)
-                            viewModel.clearMessages()
-                            showAddBuyerDialog = true
-                        },
-                        onArchiveBuyer = { viewModel.archiveBuyer(it) }
-                    )
-                    3 -> SalesTabContent(
-                        state = state,
-                        strings = strings,
-                        dateFormat = dateFormat,
-                        currencyFormat = currencyFormat,
-                        onCancelSale = { viewModel.cancelSale(it) }
-                    )
+                Box(modifier = Modifier.widthIn(max = 640.dp)) {
+                    when (selectedTab) {
+                        0 -> HarvestsTabContent(
+                            state = state,
+                            strings = strings,
+                            dateFormat = dateFormat,
+                            onEditHarvest = {
+                                viewModel.startEditHarvest(it)
+                                viewModel.clearMessages()
+                                showAddHarvestDialog = true
+                            },
+                            onDeleteHarvest = { viewModel.deleteHarvest(it.id) }
+                        )
+                        1 -> ProduceStockTabContent(state = state, strings = strings)
+                        2 -> BuyersTabContent(
+                            state = state,
+                            strings = strings,
+                            onEditBuyer = {
+                                viewModel.startEditBuyer(it)
+                                viewModel.clearMessages()
+                                showAddBuyerDialog = true
+                            },
+                            onArchiveBuyer = { viewModel.archiveBuyer(it) }
+                        )
+                        3 -> SalesTabContent(
+                            state = state,
+                            strings = strings,
+                            dateFormat = dateFormat,
+                            currencyFormat = currencyFormat,
+                            onCancelSale = { viewModel.cancelSale(it) }
+                        )
+                    }
                 }
 
                 if (state.isLoading) {
@@ -326,7 +332,6 @@ fun HarvestSaleScreen(
         }
     }
 
-    // Dialogs
     if (showAddHarvestDialog) {
         AddHarvestDialog(
             state = state,
@@ -358,9 +363,6 @@ fun HarvestSaleScreen(
     }
 }
 
-// -------------------------------------------------------------
-// TAB 1: HARVESTS
-// -------------------------------------------------------------
 @Composable
 private fun HarvestsTabContent(
     state: HarvestSaleUiState,
@@ -370,54 +372,31 @@ private fun HarvestsTabContent(
     onDeleteHarvest: (Harvest) -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Total Harvested Produce",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "%.2f Quintals".format(state.totalHarvestedQuantityQuintals),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Default.Eco,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp)
+        HeroKpiCard(
+            title = "Total Harvested Produce",
+            subtitle = "${state.harvests.size} harvest records",
+            metrics = listOf(
+                KrushiHeroMetric(
+                    value = "%.2f Qtl".format(state.totalHarvestedQuantityQuintals),
+                    label = "Total Yield",
+                    icon = Icons.Default.Eco
+                ),
+                KrushiHeroMetric(
+                    value = "${state.harvestLots.size}",
+                    label = "Stock Lots",
+                    icon = Icons.Default.Inventory2
                 )
-            }
-        }
+            )
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         if (state.harvests.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = strings.noHarvestsYet,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.outline
-                )
-            }
+            EmptyStateCard(
+                icon = Icons.Default.Eco,
+                title = strings.noHarvestsYet,
+                subtitle = "Record crop harvests to automatically create produce stock lots for sale."
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -442,11 +421,8 @@ private fun HarvestItemRow(
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {}
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -457,14 +433,11 @@ private fun HarvestItemRow(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "%.2f %s".format(harvest.quantity, harvest.unit),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
+                StatusBadge(
+                    label = "%.2f %s".format(harvest.quantity, harvest.unit),
+                    status = BadgeStatus.SUCCESS
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Farm: ${harvest.farmName}" + (harvest.cropVariety?.let { " • Variety: $it" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
@@ -490,15 +463,10 @@ private fun HarvestItemRow(
                 }
             }
             harvest.qualityGrade?.let { grade ->
-                Spacer(modifier = Modifier.height(4.dp))
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = "Grade: $grade",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                if (grade.isNotBlank()) {
+                    StatusBadge(
+                        label = "Grade: $grade",
+                        status = BadgeStatus.INFO
                     )
                 }
             }
@@ -506,63 +474,32 @@ private fun HarvestItemRow(
     }
 }
 
-// -------------------------------------------------------------
-// TAB 2: PRODUCE STOCK (LOTS)
-// -------------------------------------------------------------
 @Composable
 private fun ProduceStockTabContent(
     state: HarvestSaleUiState,
     strings: com.example.ui.i18n.AppStrings
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = strings.lotAvailableStock,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = "%.2f Quintals".format(state.totalAvailableStockQuintals),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Default.Inventory2,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(36.dp)
+        HeroKpiCard(
+            title = strings.lotAvailableStock,
+            subtitle = "${state.harvestLots.count { it.isAvailable }} active produce lots",
+            metrics = listOf(
+                KrushiHeroMetric(
+                    value = "%.2f Qtl".format(state.totalAvailableStockQuintals),
+                    label = strings.lotAvailableStock,
+                    icon = Icons.Default.Inventory2
                 )
-            }
-        }
+            )
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         if (state.harvestLots.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = strings.noLotsYet,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.outline
-                )
-            }
+            EmptyStateCard(
+                icon = Icons.Default.Inventory2,
+                title = strings.noLotsYet,
+                subtitle = "Harvest lots appear here automatically once produce is harvested."
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -581,11 +518,8 @@ private fun HarvestLotItemRow(lot: HarvestLot) {
         (lot.remainingAvailableQuantity / lot.initialHarvestedQuantity).toFloat().coerceIn(0f, 1f)
     } else 0f
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -596,32 +530,25 @@ private fun HarvestLotItemRow(lot: HarvestLot) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (lot.isAvailable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = if (lot.isAvailable) "AVAILABLE" else "DEPLETED",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                StatusBadge(
+                    label = if (lot.isAvailable) "AVAILABLE" else "DEPLETED",
+                    status = if (lot.isAvailable) BadgeStatus.SUCCESS else BadgeStatus.NEUTRAL
+                )
             }
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Farm: ${lot.farmName}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(8.dp))
 
             LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -642,9 +569,6 @@ private fun HarvestLotItemRow(lot: HarvestLot) {
     }
 }
 
-// -------------------------------------------------------------
-// TAB 3: BUYERS DIRECTORY
-// -------------------------------------------------------------
 @Composable
 private fun BuyersTabContent(
     state: HarvestSaleUiState,
@@ -653,18 +577,11 @@ private fun BuyersTabContent(
     onArchiveBuyer: (String) -> Unit
 ) {
     if (state.buyers.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(32.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = strings.noBuyersYet,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.outline
-            )
-        }
+        EmptyStateCard(
+            icon = Icons.Default.Store,
+            title = strings.noBuyersYet,
+            subtitle = "Add buyers, traders, or mandi agents to track sales and pending receivables."
+        )
     } else {
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -678,52 +595,54 @@ private fun BuyersTabContent(
 
 @Composable
 private fun BuyerItemRow(buyer: Buyer, onEdit: () -> Unit = {}, onArchive: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = buyer.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                if (buyer.phone.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Phone,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = buyer.phone,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ProfileAvatar(name = buyer.name, size = 44.dp)
+                Column {
+                    Text(
+                        text = buyer.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (buyer.phone.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Phone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = buyer.phone,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
-                }
-                if (buyer.address.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Store,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = buyer.address,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
+                    if (buyer.address.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Store,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = buyer.address,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
                     }
                 }
             }
@@ -747,9 +666,6 @@ private fun BuyerItemRow(buyer: Buyer, onEdit: () -> Unit = {}, onArchive: () ->
     }
 }
 
-// -------------------------------------------------------------
-// TAB 4: SALES & PAYMENTS
-// -------------------------------------------------------------
 @Composable
 private fun SalesTabContent(
     state: HarvestSaleUiState,
@@ -759,63 +675,31 @@ private fun SalesTabContent(
     onCancelSale: (Sale) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Card(
-                modifier = Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = strings.totalSaleAmountLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = currencyFormat.format(state.totalSalesIncomeRupees),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
-            Card(
-                modifier = Modifier.weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = strings.balanceDueLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    Text(
-                        text = currencyFormat.format(state.totalPendingBalanceRupees),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-        }
+        HeroKpiCard(
+            title = strings.totalSaleAmountLabel,
+            subtitle = "${state.sales.size} sales recorded",
+            metrics = listOf(
+                KrushiHeroMetric(
+                    value = currencyFormat.format(state.totalSalesIncomeRupees).substringBefore("."),
+                    label = strings.totalSaleAmountLabel,
+                    icon = Icons.Default.MonetizationOn
+                ),
+                KrushiHeroMetric(
+                    value = currencyFormat.format(state.totalPendingBalanceRupees).substringBefore("."),
+                    label = strings.balanceDueLabel,
+                    icon = Icons.Default.Store
+                )
+            )
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         if (state.sales.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = strings.noSalesYet,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.outline
-                )
-            }
+            EmptyStateCard(
+                icon = Icons.Default.MonetizationOn,
+                title = strings.noSalesYet,
+                subtitle = "Record produce sales to calculate revenue, Batai partner share, and buyer dues."
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -840,11 +724,8 @@ private fun SaleItemRow(
     currencyFormat: NumberFormat,
     onCancel: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -862,7 +743,6 @@ private fun SaleItemRow(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Qty: %.2f %s @ ₹%.2f / %s".format(sale.quantitySold, sale.unit, sale.pricePerUnitRupees, sale.unit),
                 style = MaterialTheme.typography.bodySmall,
@@ -873,28 +753,20 @@ private fun SaleItemRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )
-            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = when (sale.paymentStatusEnum) {
-                        SalePaymentStatus.PAID -> MaterialTheme.colorScheme.primaryContainer
-                        SalePaymentStatus.PARTIAL -> MaterialTheme.colorScheme.tertiaryContainer
-                        SalePaymentStatus.UNPAID -> MaterialTheme.colorScheme.errorContainer
+                StatusBadge(
+                    label = sale.paymentStatusEnum.labelEn,
+                    status = when (sale.paymentStatusEnum) {
+                        SalePaymentStatus.PAID -> BadgeStatus.SUCCESS
+                        SalePaymentStatus.PARTIAL -> BadgeStatus.WARNING
+                        SalePaymentStatus.UNPAID -> BadgeStatus.ERROR
                     }
-                ) {
-                    Text(
-                        text = sale.paymentStatusEnum.labelEn,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
+                )
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (sale.bataiAgreementId != null) {
@@ -918,9 +790,6 @@ private fun SaleItemRow(
     }
 }
 
-// -------------------------------------------------------------
-// DIALOGS
-// -------------------------------------------------------------
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddHarvestDialog(
@@ -946,144 +815,151 @@ private fun AddHarvestDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(strings.addHarvestTab, fontWeight = FontWeight.Bold) },
         text = {
             NumberedFormSection(number = 1, title = strings.addHarvestTab) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Select Farm
-                ExposedDropdownMenuBox(
-                    expanded = farmExpanded,
-                    onExpandedChange = { farmExpanded = !farmExpanded }
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedTextField(
-                        value = selectedFarm?.farmName ?: "Select Farm",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Farm") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = farmExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = farmExpanded,
-                        onDismissRequest = { farmExpanded = false }
-                    ) {
-                        state.farms.forEach { farm ->
-                            DropdownMenuItem(
-                                text = { Text(farm.farmName) },
-                                onClick = {
-                                    viewModel.onHarvestFarmSelected(farm.id)
-                                    farmExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Select Crop
-                ExposedDropdownMenuBox(
-                    expanded = cropExpanded,
-                    onExpandedChange = { cropExpanded = !cropExpanded }
-                ) {
-                    val crop = state.crops.find { it.id == form.selectedCropId }
-                    OutlinedTextField(
-                        value = crop?.cropName ?: "Select Crop",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Crop") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = cropExpanded,
-                        onDismissRequest = { cropExpanded = false }
-                    ) {
-                        state.crops.forEach { c ->
-                            DropdownMenuItem(
-                                text = { Text(c.cropName) },
-                                onClick = {
-                                    viewModel.onHarvestCropSelected(c.id)
-                                    cropExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Quantity & Unit
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = form.quantity,
-                        onValueChange = {
-                            quantityTouched = true
-                            viewModel.onHarvestQuantityChange(it)
-                        },
-                        label = { Text(strings.harvestQuantityLabel) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = quantityTouched && !quantityValid,
-                        supportingText = if (quantityTouched && !quantityValid) {
-                            { Text(if (isMarathi) "प्रमाण शून्यापेक्षा जास्त असावे" else "Quantity must be greater than zero") }
-                        } else null,
-                        modifier = Modifier.weight(1f)
-                    )
-
                     ExposedDropdownMenuBox(
-                        expanded = unitExpanded,
-                        onExpandedChange = { unitExpanded = !unitExpanded },
-                        modifier = Modifier.width(130.dp)
+                        expanded = farmExpanded,
+                        onExpandedChange = { farmExpanded = !farmExpanded }
                     ) {
                         OutlinedTextField(
-                            value = form.unit.labelEn,
+                            value = selectedFarm?.farmName ?: "Select Farm",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text(strings.unitLabel) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitExpanded) },
-                            modifier = Modifier.menuAnchor()
+                            label = { Text("Farm") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = farmExpanded) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
                         )
                         ExposedDropdownMenu(
-                            expanded = unitExpanded,
-                            onDismissRequest = { unitExpanded = false }
+                            expanded = farmExpanded,
+                            onDismissRequest = { farmExpanded = false }
                         ) {
-                            ProduceUnit.values().forEach { u ->
+                            state.farms.forEach { farm ->
                                 DropdownMenuItem(
-                                    text = { Text(u.labelEn) },
+                                    text = { Text(farm.farmName) },
                                     onClick = {
-                                        viewModel.onHarvestUnitSelected(u)
-                                        unitExpanded = false
+                                        viewModel.onHarvestFarmSelected(farm.id)
+                                        farmExpanded = false
                                     }
                                 )
                             }
                         }
                     }
+
+                    ExposedDropdownMenuBox(
+                        expanded = cropExpanded,
+                        onExpandedChange = { cropExpanded = !cropExpanded }
+                    ) {
+                        val crop = state.crops.find { it.id == form.selectedCropId }
+                        OutlinedTextField(
+                            value = crop?.cropName ?: "Select Crop",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Crop") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropExpanded) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = cropExpanded,
+                            onDismissRequest = { cropExpanded = false }
+                        ) {
+                            state.crops.forEach { c ->
+                                DropdownMenuItem(
+                                    text = { Text(c.cropName) },
+                                    onClick = {
+                                        viewModel.onHarvestCropSelected(c.id)
+                                        cropExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = form.quantity,
+                            onValueChange = {
+                                quantityTouched = true
+                                viewModel.onHarvestQuantityChange(it)
+                            },
+                            label = { Text(strings.harvestQuantityLabel) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = quantityTouched && !quantityValid,
+                            supportingText = if (quantityTouched && !quantityValid) {
+                                { Text(if (isMarathi) "प्रमाण शून्यापेक्षा जास्त असावे" else "Quantity must be greater than zero") }
+                            } else null,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        ExposedDropdownMenuBox(
+                            expanded = unitExpanded,
+                            onExpandedChange = { unitExpanded = !unitExpanded },
+                            modifier = Modifier.width(130.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = form.unit.labelEn,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(strings.unitLabel) },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitExpanded) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.menuAnchor()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = unitExpanded,
+                                onDismissRequest = { unitExpanded = false }
+                            ) {
+                                ProduceUnit.values().forEach { u ->
+                                    DropdownMenuItem(
+                                        text = { Text(u.labelEn) },
+                                        onClick = {
+                                            viewModel.onHarvestUnitSelected(u)
+                                            unitExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = form.qualityGrade,
+                        onValueChange = { viewModel.onHarvestQualityChange(it) },
+                        label = { Text(strings.harvestQualityLabel) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = form.notes,
+                        onValueChange = { viewModel.onHarvestNotesChange(it) },
+                        label = { Text("Notes (Optional)") },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-
-                OutlinedTextField(
-                    value = form.qualityGrade,
-                    onValueChange = { viewModel.onHarvestQualityChange(it) },
-                    label = { Text(strings.harvestQualityLabel) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = form.notes,
-                    onValueChange = { viewModel.onHarvestNotesChange(it) },
-                    label = { Text("Notes (Optional)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    viewModel.saveHarvest()
-                },
+                onClick = { viewModel.saveHarvest() },
+                shape = RoundedCornerShape(12.dp),
                 enabled = quantityValid && !state.isLoading
             ) {
                 if (state.isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1091,7 +967,10 @@ private fun AddHarvestDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text(strings.cancelButton)
             }
         }
@@ -1116,41 +995,48 @@ private fun AddBuyerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(strings.addBuyerTab, fontWeight = FontWeight.Bold) },
         text = {
             NumberedFormSection(number = 1, title = strings.addBuyerTab) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = form.name,
-                    onValueChange = { nameTouched = true; viewModel.onBuyerNameChange(it) },
-                    label = { Text(strings.buyerNameLabel) },
-                    isError = nameTouched && !nameValid,
-                    supportingText = if (nameTouched && !nameValid) {
-                        { Text(if (isMarathi) "नाव आवश्यक आहे" else "Name is required") }
-                    } else null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = form.phone,
-                    onValueChange = { viewModel.onBuyerPhoneChange(it) },
-                    label = { Text(strings.buyerPhoneLabel) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = form.address,
-                    onValueChange = { viewModel.onBuyerAddressChange(it) },
-                    label = { Text(strings.buyerAddressLabel) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = form.name,
+                        onValueChange = { nameTouched = true; viewModel.onBuyerNameChange(it) },
+                        label = { Text(strings.buyerNameLabel) },
+                        isError = nameTouched && !nameValid,
+                        supportingText = if (nameTouched && !nameValid) {
+                            { Text(if (isMarathi) "नाव आवश्यक आहे" else "Name is required") }
+                        } else null,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = form.phone,
+                        onValueChange = { viewModel.onBuyerPhoneChange(it) },
+                        label = { Text(strings.buyerPhoneLabel) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = form.address,
+                        onValueChange = { viewModel.onBuyerAddressChange(it) },
+                        label = { Text(strings.buyerAddressLabel) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    viewModel.saveBuyer()
-                },
+                onClick = { viewModel.saveBuyer() },
+                shape = RoundedCornerShape(12.dp),
                 enabled = nameValid && !state.isLoading
             ) {
                 if (state.isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1158,7 +1044,10 @@ private fun AddBuyerDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text(strings.cancelButton)
             }
         }
@@ -1197,136 +1086,155 @@ private fun RecordSaleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(strings.recordSaleTab, fontWeight = FontWeight.Bold) },
         text = {
             NumberedFormSection(number = 1, title = strings.recordSaleTab) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Select Lot
-                ExposedDropdownMenuBox(
-                    expanded = lotExpanded,
-                    onExpandedChange = { lotExpanded = !lotExpanded; lotTouched = true }
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val lot = state.harvestLots.find { it.id == form.selectedLotId }
-                    OutlinedTextField(
-                        value = lot?.let { "${it.cropName} (${it.remainingAvailableQuantity} ${it.unit} avail)" } ?: "Select Stock Lot",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Produce Stock Lot") },
-                        isError = lotTouched && form.selectedLotId.isBlank(),
-                        supportingText = if (lotTouched && form.selectedLotId.isBlank()) {
-                            { Text(if (isMarathi) "मालाचा साठा निवडा" else "Select a produce stock lot") }
-                        } else null,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = lotExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
+                    ExposedDropdownMenuBox(
                         expanded = lotExpanded,
-                        onDismissRequest = { lotExpanded = false }
+                        onExpandedChange = { lotExpanded = !lotExpanded; lotTouched = true }
                     ) {
-                        state.harvestLots.filter { it.isAvailable }.forEach { l ->
-                            DropdownMenuItem(
-                                text = { Text("${l.cropName} - ${l.farmName} (${l.remainingAvailableQuantity} ${l.unit})") },
-                                onClick = {
-                                    viewModel.onSaleLotSelected(l.id)
-                                    lotExpanded = false
-                                }
-                            )
+                        val lot = state.harvestLots.find { it.id == form.selectedLotId }
+                        OutlinedTextField(
+                            value = lot?.let { "${it.cropName} (${it.remainingAvailableQuantity} ${it.unit} avail)" } ?: "Select Stock Lot",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Produce Stock Lot") },
+                            isError = lotTouched && form.selectedLotId.isBlank(),
+                            supportingText = if (lotTouched && form.selectedLotId.isBlank()) {
+                                { Text(if (isMarathi) "मालाचा साठा निवडा" else "Select a produce stock lot") }
+                            } else null,
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = lotExpanded) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = lotExpanded,
+                            onDismissRequest = { lotExpanded = false }
+                        ) {
+                            state.harvestLots.filter { it.isAvailable }.forEach { l ->
+                                DropdownMenuItem(
+                                    text = { Text("${l.cropName} - ${l.farmName} (${l.remainingAvailableQuantity} ${l.unit})") },
+                                    onClick = {
+                                        viewModel.onSaleLotSelected(l.id)
+                                        lotExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
-                }
 
-                // Select Buyer
-                ExposedDropdownMenuBox(
-                    expanded = buyerExpanded,
-                    onExpandedChange = { buyerExpanded = !buyerExpanded }
-                ) {
-                    val buyer = state.buyers.find { it.id == form.selectedBuyerId }
-                    OutlinedTextField(
-                        value = buyer?.name ?: "Select Buyer (Optional)",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(strings.buyerNameLabel) },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = buyerExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
+                    ExposedDropdownMenuBox(
                         expanded = buyerExpanded,
-                        onDismissRequest = { buyerExpanded = false }
+                        onExpandedChange = { buyerExpanded = !buyerExpanded }
                     ) {
-                        state.buyers.forEach { b ->
-                            DropdownMenuItem(
-                                text = { Text(b.name) },
-                                onClick = {
-                                    viewModel.onSaleBuyerSelected(b.id)
-                                    buyerExpanded = false
-                                }
+                        val buyer = state.buyers.find { it.id == form.selectedBuyerId }
+                        OutlinedTextField(
+                            value = buyer?.name ?: "Select Buyer (Optional)",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(strings.buyerNameLabel) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = buyerExpanded) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = buyerExpanded,
+                            onDismissRequest = { buyerExpanded = false }
+                        ) {
+                            state.buyers.forEach { b ->
+                                DropdownMenuItem(
+                                    text = { Text(b.name) },
+                                    onClick = {
+                                        viewModel.onSaleBuyerSelected(b.id)
+                                        buyerExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = form.quantitySold,
+                            onValueChange = { quantityTouched = true; viewModel.onSaleQuantityChange(it) },
+                            label = { Text(strings.quantitySoldLabel) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = quantityTouched && (saleQuantity == null || saleQuantity <= 0.0),
+                            supportingText = if (quantityTouched && (saleQuantity == null || saleQuantity <= 0.0)) {
+                                { Text(if (isMarathi) "प्रमाण शून्यापेक्षा जास्त असावे" else "Quantity must be greater than zero") }
+                            } else null,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        OutlinedTextField(
+                            value = form.pricePerUnitRupees,
+                            onValueChange = { priceTouched = true; viewModel.onSaleUnitPriceChange(it) },
+                            label = { Text(strings.pricePerUnitLabel) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = priceTouched && (salePrice == null || salePrice <= 0.0),
+                            supportingText = if (priceTouched && (salePrice == null || salePrice <= 0.0)) {
+                                { Text(if (isMarathi) "दर शून्यापेक्षा जास्त असावा" else "Price must be greater than zero") }
+                            } else null,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (form.paymentStatus == SalePaymentStatus.PARTIAL) {
+                        OutlinedTextField(
+                            value = form.amountReceivedRupees,
+                            onValueChange = { viewModel.onSaleAmountReceivedChange(it) },
+                            label = { Text(strings.amountReceivedLabel) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (form.paymentStatus != SalePaymentStatus.UNPAID) {
+                        Text(strings.saleCashReceiverLabel, style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.onSaleCashReceivedByChange("OWNER") },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(if (form.cashReceivedBy == "OWNER") "✓ ${strings.ownerLabel}" else strings.ownerLabel)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.onSaleCashReceivedByChange("PARTNER") },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(if (form.cashReceivedBy == "PARTNER") "✓ ${strings.partnerLabel}" else strings.partnerLabel)
+                            }
+                        }
+                        if (!receiverSelected) {
+                            Text(
+                                strings.saleCashReceiverRequired,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = form.quantitySold,
-                        onValueChange = { quantityTouched = true; viewModel.onSaleQuantityChange(it) },
-                        label = { Text(strings.quantitySoldLabel) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = quantityTouched && (saleQuantity == null || saleQuantity <= 0.0),
-                        supportingText = if (quantityTouched && (saleQuantity == null || saleQuantity <= 0.0)) {
-                            { Text(if (isMarathi) "प्रमाण शून्यापेक्षा जास्त असावे" else "Quantity must be greater than zero") }
-                        } else null,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedTextField(
-                        value = form.pricePerUnitRupees,
-                        onValueChange = { priceTouched = true; viewModel.onSaleUnitPriceChange(it) },
-                        label = { Text(strings.pricePerUnitLabel) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = priceTouched && (salePrice == null || salePrice <= 0.0),
-                        supportingText = if (priceTouched && (salePrice == null || salePrice <= 0.0)) {
-                            { Text(if (isMarathi) "दर शून्यापेक्षा जास्त असावा" else "Price must be greater than zero") }
-                        } else null,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (form.paymentStatus == SalePaymentStatus.PARTIAL) {
-                    OutlinedTextField(
-                        value = form.amountReceivedRupees,
-                        onValueChange = { viewModel.onSaleAmountReceivedChange(it) },
-                        label = { Text(strings.amountReceivedLabel) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (form.paymentStatus != SalePaymentStatus.UNPAID) {
-                    Text(strings.saleCashReceiverLabel, style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.onSaleCashReceivedByChange("OWNER") }) {
-                            Text(if (form.cashReceivedBy == "OWNER") "✓ ${strings.ownerLabel}" else strings.ownerLabel)
-                        }
-                        OutlinedButton(onClick = { viewModel.onSaleCashReceivedByChange("PARTNER") }) {
-                            Text(if (form.cashReceivedBy == "PARTNER") "✓ ${strings.partnerLabel}" else strings.partnerLabel)
-                        }
-                    }
-                    if (!receiverSelected) Text(strings.saleCashReceiverRequired, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    viewModel.recordSale()
-                },
+                onClick = { viewModel.recordSale() },
+                shape = RoundedCornerShape(12.dp),
                 enabled = saleValid
             ) {
                 if (state.isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1334,7 +1242,10 @@ private fun RecordSaleDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text(strings.cancelButton)
             }
         }

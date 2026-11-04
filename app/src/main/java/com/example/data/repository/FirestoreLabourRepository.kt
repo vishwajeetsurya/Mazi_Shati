@@ -65,7 +65,7 @@ class FirestoreLabourRepository(
     // -------------------------------------------------------------
 
     fun observeWorkers(ownerUid: String): Flow<List<Worker>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -154,7 +154,7 @@ class FirestoreLabourRepository(
     // -------------------------------------------------------------
 
     fun observeAttendances(ownerUid: String, farmId: String? = null): Flow<List<LabourAttendance>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -251,7 +251,7 @@ class FirestoreLabourRepository(
     // -------------------------------------------------------------
 
     fun observePayouts(ownerUid: String): Flow<List<LabourPayout>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow

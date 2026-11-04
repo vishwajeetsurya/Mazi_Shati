@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
@@ -47,8 +49,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,13 +84,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.components.NumberedFormSection
+import com.example.ui.components.StandardTonalCard
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.ThemeMode
 import com.example.ui.theme.Krushi100
 import com.example.ui.theme.Krushi700
 import com.example.ui.theme.Krushi800
+import com.example.ui.theme.Krushi900
 import com.example.ui.theme.PastelEmeraldBgDark
 import com.example.ui.theme.PastelEmeraldBgLight
 import com.example.ui.theme.PastelEmeraldIconDark
@@ -159,23 +163,23 @@ fun AuthScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp)
+                    .widthIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. Compact Farmer Welcome Header Card
-                AuthHeroBannerCard(
+                // 1. Centered Brand Logo, App Name & Welcome Heading
+                AuthBrandHeader(
                     isRegister = state.selectedTab == AuthTab.REGISTER,
                     isMarathi = isMarathi
                 )
 
-                // 2. 2-Column Segmented Mode Switch Tabs
+                // 2. Segmented Mode Switch Tabs (Login / Register)
                 AuthSegmentedTabs(
                     selectedTab = state.selectedTab,
-                    loginLabel = if (isMarathi) "🔑 पिनने लॉगिन करा" else "🔑 Login with PIN",
-                    registerLabel = if (isMarathi) "📝 नवीन नोंदणी" else "📝 New Registration",
+                    loginLabel = if (isMarathi) "लॉगिन करा" else "Sign In",
+                    registerLabel = if (isMarathi) "नवीन खाते" else "Create Account",
                     isDark = isDark,
                     onTabSelected = { tab ->
                         focusManager.clearFocus()
@@ -183,7 +187,7 @@ fun AuthScreen(
                     }
                 )
 
-                // 3. Feedback Banners (Error / Success) with Tonal Borders
+                // 3. Feedback Banners (Error / Success)
                 AnimatedVisibility(
                     visible = resolvedError != null,
                     enter = fadeIn(),
@@ -195,7 +199,10 @@ fun AuthScreen(
                                 .fillMaxWidth()
                                 .testTag("auth_error_banner"),
                             color = if (isDark) PastelRoseBgDark else PastelRoseBgLight,
-                            border = BorderStroke(1.dp, if (isDark) PastelRoseIconDark.copy(alpha = 0.4f) else PastelRoseIconLight.copy(alpha = 0.3f)),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isDark) PastelRoseIconDark.copy(alpha = 0.4f) else PastelRoseIconLight.copy(alpha = 0.3f)
+                            ),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Row(
@@ -245,7 +252,10 @@ fun AuthScreen(
                                 .fillMaxWidth()
                                 .testTag("auth_success_banner"),
                             color = if (isDark) PastelEmeraldBgDark else PastelEmeraldBgLight,
-                            border = BorderStroke(1.dp, if (isDark) PastelEmeraldIconDark.copy(alpha = 0.4f) else PastelEmeraldIconLight.copy(alpha = 0.3f)),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isDark) PastelEmeraldIconDark.copy(alpha = 0.4f) else PastelEmeraldIconLight.copy(alpha = 0.3f)
+                            ),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
@@ -260,7 +270,7 @@ fun AuthScreen(
                     }
                 }
 
-                // 4. Main Tonal 16dp Bordered Auth Card
+                // 4. Active Screen Form (Login vs Numbered Registration Sections)
                 when (state.selectedTab) {
                     AuthTab.LOGIN -> {
                         LoginScreenCard(
@@ -294,7 +304,18 @@ fun AuthScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                // Compact Footer
+                Text(
+                    text = if (isMarathi) {
+                        "माझी शेती • सुरक्षित क्लाउड आणि ऑफलाईन शेती व्यवस्थापन"
+                    } else {
+                        "SmartKrushi • Secure Cloud & Offline Agriculture Management"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                )
             }
         }
     }
@@ -302,6 +323,8 @@ fun AuthScreen(
     if (state.showResetDialog) {
         AlertDialog(
             onDismissRequest = { onShowResetDialog(false) },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
                     text = strings.resetPinDialogTitle,
@@ -312,21 +335,24 @@ fun AuthScreen(
             text = {
                 Text(
                     text = strings.resetPinDialogMessage,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
                 Button(
                     onClick = onConfirmReset,
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("confirm_reset_pin_button")
                 ) {
-                    Text(strings.resetConfirmButton)
+                    Text(strings.resetConfirmButton, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 OutlinedButton(
                     onClick = { onShowResetDialog(false) },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("cancel_reset_pin_button")
                 ) {
                     Text(stringResource(id = R.string.cancel))
@@ -355,13 +381,32 @@ private fun AuthTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(id = R.string.app_name),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
-            )
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Eco,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(id = R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -370,7 +415,7 @@ private fun AuthTopBar(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Row(
                         modifier = Modifier.padding(2.dp),
@@ -394,8 +439,8 @@ private fun AuthTopBar(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(36.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.size(38.dp)
                 ) {
                     IconButton(
                         onClick = {
@@ -413,19 +458,19 @@ private fun AuthTopBar(
                         when (themeMode) {
                             ThemeMode.LIGHT -> Icon(
                                 imageVector = Icons.Default.LightMode,
-                                contentDescription = null,
+                                contentDescription = "Light Mode",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                             ThemeMode.DARK -> Icon(
                                 imageVector = Icons.Default.DarkMode,
-                                contentDescription = null,
+                                contentDescription = "Dark Mode",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                             ThemeMode.SYSTEM -> Icon(
                                 imageVector = Icons.Default.SettingsBrightness,
-                                contentDescription = null,
+                                contentDescription = "System Theme",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -472,43 +517,58 @@ private fun LanguageChip(
 }
 
 @Composable
-private fun AuthHeroBannerCard(
+private fun AuthBrandHeader(
     isRegister: Boolean,
     isMarathi: Boolean
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(Krushi800, Krushi700)
-                )
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(top = 4.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = if (isRegister) {
-                    if (isMarathi) "नवीन शेतकरी खाते तयार करा" else "Create Farmer Account"
-                } else {
-                    if (isMarathi) "पुन्हा स्वागत आहे, शेतकरी मित्र 🙏" else "Welcome Back, Farmer 🙏"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
-            )
-
-            Text(
-                text = if (isRegister) {
-                    if (isMarathi) "मोबाईल नंबर आणि ४-अंकी पिन वापरून नोंदणी करा" else "Register with your mobile number & 4-digit PIN"
-                } else {
-                    if (isMarathi) "तुमचा १०-अंकी मोबाईल नंबर आणि पिन टाका" else "Enter your 10-digit mobile number & 4-digit PIN"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = Krushi100
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Krushi700, Krushi800, Krushi900)
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Eco,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(34.dp)
             )
         }
+
+        Text(
+            text = if (isRegister) {
+                if (isMarathi) "नवीन शेतकरी खाते तयार करा" else "Create Farmer Account"
+            } else {
+                if (isMarathi) "पुन्हा स्वागत आहे, शेतकरी मित्र" else "Welcome Back to SmartKrushi"
+            },
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+
+        Text(
+            text = if (isRegister) {
+                if (isMarathi) "तुमच्या शेतीचे संपूर्ण नियोजन, खर्च आणि बटाई हिशोब एकाच ठिकाणी" else "Set up your farm profile, security PIN, and account configuration"
+            } else {
+                if (isMarathi) "तुमचा १०-अंकी मोबाईल नंबर आणि ४-अंकी सुरक्षा पिन टाकून प्रवेश करा" else "Sign in with your 10-digit mobile number and 4-digit security PIN"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -523,10 +583,10 @@ private fun AuthSegmentedTabs(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp),
+            .height(48.dp),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Row(
             modifier = Modifier
@@ -623,26 +683,32 @@ private fun LoginScreenCard(
     val strings = state.strings
     val focusManager = LocalFocusManager.current
     var pinVisible by remember { mutableStateOf(false) }
+    var rememberMe by remember { mutableStateOf(true) }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    StandardTonalCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = if (isMarathi) "१. मोबाईल नंबर आणि सुरक्षा पिन" else "1. Mobile Number & Security PIN",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isMarathi) "खाते लॉगिन" else "Account Sign In",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (isMarathi) "नोंदणीकृत मोबाईल नंबर आणि पिन प्रविष्ट करा" else "Enter your registered phone number and PIN",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            )
 
             OutlinedTextField(
                 value = state.loginPhoneInput,
@@ -710,7 +776,7 @@ private fun LoginScreenCard(
                     ) {
                         Icon(
                             imageVector = if (pinVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = null,
+                            contentDescription = if (pinVisible) "Hide PIN" else "Show PIN",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -747,6 +813,50 @@ private fun LoginScreenCard(
                 )
             )
 
+            // Remember-me & Forgot PIN row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { rememberMe = !rememberMe }
+                ) {
+                    Checkbox(
+                        checked = rememberMe,
+                        onCheckedChange = { rememberMe = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                    Text(
+                        text = if (isMarathi) "लक्षात ठेवा" else "Remember me",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                TextButton(
+                    onClick = onShowResetDialog,
+                    modifier = Modifier.testTag("reset_pin_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(id = R.string.forgot_pin),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     focusManager.clearFocus()
@@ -755,7 +865,7 @@ private fun LoginScreenCard(
                 enabled = !state.isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
                     .testTag("login_submit_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -772,7 +882,7 @@ private fun LoginScreenCard(
                 } else {
                     Text(
                         text = stringResource(id = R.string.login_button),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -784,30 +894,15 @@ private fun LoginScreenCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    onClick = onShowResetDialog,
-                    modifier = Modifier.testTag("reset_pin_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(id = R.string.forgot_pin),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            )
 
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
                 TextButton(
                     onClick = onSwitchToRegister,
                     modifier = Modifier.testTag("switch_to_register_button")
@@ -840,28 +935,20 @@ private fun RegisterScreenCard(
     val focusManager = LocalFocusManager.current
     var pinVisible by remember { mutableStateOf(false) }
     var confirmPinVisible by remember { mutableStateOf(false) }
+    var selectedRole by remember { mutableStateOf("OWNER") }
 
-    Card(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        // ====================================================================
+        // 01 — Personal Information
+        // ====================================================================
+        NumberedFormSection(
+            number = 1,
+            title = if (isMarathi) "वैयक्तिक माहिती (Personal Information)" else "Personal Information",
+            description = if (isMarathi) "शेतकऱ्याचे पूर्ण नाव आणि मोबाईल नंबर" else "Your full name and 10-digit mobile number"
         ) {
-            Text(
-                text = if (isMarathi) "१. शेतकरी प्रोफाइल आणि सुरक्षा पिन" else "1. Farmer Profile & Security PIN",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // 1. Full name
             OutlinedTextField(
                 value = state.regFarmerNameInput,
                 onValueChange = onRegFarmerNameChange,
@@ -896,7 +983,6 @@ private fun RegisterScreenCard(
                 )
             )
 
-            // 2. Phone number
             OutlinedTextField(
                 value = state.regPhoneInput,
                 onValueChange = onRegPhoneChange,
@@ -943,39 +1029,16 @@ private fun RegisterScreenCard(
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 )
             )
+        }
 
-            // 3. Village & Taluka
-            OutlinedTextField(
-                value = state.regVillageInput,
-                onValueChange = onRegVillageChange,
-                label = { Text(stringResource(id = R.string.farmer_village_label)) },
-                placeholder = { Text(strings.villageHint) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                ),
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("reg_village_input"),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                )
-            )
-
-            // 4. PIN & Confirm PIN
+        // ====================================================================
+        // 02 — Account Security
+        // ====================================================================
+        NumberedFormSection(
+            number = 2,
+            title = if (isMarathi) "खाते सुरक्षा (Account Security)" else "Account Security",
+            description = if (isMarathi) "४-अंकी सुरक्षा पिन सेट करा आणि पुष्टी करा" else "Create and confirm your 4-digit security PIN"
+        ) {
             OutlinedTextField(
                 value = state.regPinInput,
                 onValueChange = onRegPinChange,
@@ -1078,58 +1141,152 @@ private fun RegisterScreenCard(
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 )
             )
+        }
 
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    onRegisterSubmit()
+        // ====================================================================
+        // 03 — Account Configuration
+        // ====================================================================
+        NumberedFormSection(
+            number = 3,
+            title = if (isMarathi) "खाते स्वरूप (Account Configuration)" else "Account Configuration",
+            description = if (isMarathi) "तुमचे गाव आणि भूमिका निवडा" else "Select your village location and primary role"
+        ) {
+            OutlinedTextField(
+                value = state.regVillageInput,
+                onValueChange = onRegVillageChange,
+                label = { Text(stringResource(id = R.string.farmer_village_label)) },
+                placeholder = { Text(strings.villageHint) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 },
-                enabled = !state.isLoading,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("register_submit_button"),
+                    .testTag("reg_village_input"),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Krushi700,
-                    contentColor = Color.White
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 )
+            )
+
+            Text(
+                text = if (isMarathi) "तुमची भूमिका (Role)" else "Account Role",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (state.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = Color.White,
-                        strokeWidth = 2.5.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(id = R.string.register_button),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                val roles = listOf(
+                    Triple("OWNER", if (isMarathi) "शेतमालक (Owner)" else "Farm Owner", Icons.Default.Eco),
+                    Triple("PARTNER", if (isMarathi) "बटाई भागीदार" else "Batai Partner", Icons.Default.Handshake)
+                )
+                roles.forEach { (roleCode, label, icon) ->
+                    val isSelected = selectedRole == roleCode
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedRole = roleCode },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                TextButton(
-                    onClick = onSwitchToLogin,
-                    modifier = Modifier.testTag("switch_to_login_button")
-                ) {
-                    Text(
-                        text = strings.alreadyRegisteredPrompt,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
+        // Submit & Switch to Login Card
+        StandardTonalCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onRegisterSubmit()
+                    },
+                    enabled = !state.isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("register_submit_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Krushi700,
+                        contentColor = Color.White
                     )
+                ) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = Color.White,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(id = R.string.register_button),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(
+                        onClick = onSwitchToLogin,
+                        modifier = Modifier.testTag("switch_to_login_button")
+                    ) {
+                        Text(
+                            text = strings.alreadyRegisteredPrompt,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }

@@ -1,8 +1,6 @@
 package com.example.ui.dashboard
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.CloudDone
@@ -32,11 +34,8 @@ import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,20 +43,27 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.ui.auth.AuthUiState
+import com.example.ui.components.BadgeStatus
+import com.example.ui.components.BentoNavigationCard
+import com.example.ui.components.GreetingHeader
+import com.example.ui.components.HeroKpiCard
+import com.example.ui.components.HeroMetricItem
+import com.example.ui.components.ListItemCard
+import com.example.ui.components.PrimaryButton
+import com.example.ui.components.SecondaryButton
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StandardTonalCard
+import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.ThemeMode
 import com.example.ui.theme.Krushi100
@@ -91,6 +97,8 @@ import com.example.ui.theme.PastelTealBgDark
 import com.example.ui.theme.PastelTealBgLight
 import com.example.ui.theme.PastelTealIconDark
 import com.example.ui.theme.PastelTealIconLight
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private data class BentoNavItem(
@@ -101,6 +109,7 @@ private data class BentoNavItem(
     val iconTintLight: Color,
     val iconBgDark: Color,
     val iconTintDark: Color,
+    val badgeText: String? = null,
     val onClick: () -> Unit
 )
 
@@ -135,15 +144,27 @@ fun DashboardScreen(
     val effectiveFarmsCount = maxOf(farmsCount, dashboardSummaryState.farmsCount)
     val isFirstTimeNoFarm = effectiveFarmsCount == 0 && dashboardSummaryState.activeCropsCount == 0
 
-    // Farm & Crop is placed FIRST in the Bento Grid so adding/managing farms is always front and center
+    val formattedDate = remember(isMarathi) {
+        val locale = if (isMarathi) Locale("mr", "IN") else Locale.ENGLISH
+        SimpleDateFormat("EEE, dd MMM yyyy", locale).format(Date())
+    }
+
+    val farmerName = state.registeredFarmerName.ifBlank {
+        if (isMarathi) "शेतकरी मित्र" else "Farmer"
+    }
+    val village = state.registeredVillage.ifBlank {
+        if (isMarathi) "महाराष्ट्र" else "Maharashtra"
+    }
+
+    // Section 3: Responsive 2-column Bento Grid of Core Modules
     val bentoItems = listOf(
         BentoNavItem(
             title = strings.activeCrops,
             subtitle = if (isMarathi) {
-                if (effectiveFarmsCount == 0) "प्रथम तुमचे शेत आणि पीक जोडा"
+                if (effectiveFarmsCount == 0) "शेत आणि हंगामी पिके जोडा"
                 else "शेत: $effectiveFarmsCount • पिके: ${dashboardSummaryState.activeCropsCount}"
             } else {
-                if (effectiveFarmsCount == 0) "Add your farm plot & active crops"
+                if (effectiveFarmsCount == 0) "Add farms & seasonal crops"
                 else "Farms: $effectiveFarmsCount • Crops: ${dashboardSummaryState.activeCropsCount}"
             },
             icon = Icons.Default.Eco,
@@ -151,11 +172,12 @@ fun DashboardScreen(
             iconTintLight = Krushi800,
             iconBgDark = Krushi800,
             iconTintDark = Krushi100,
+            badgeText = if (effectiveFarmsCount > 0) "$effectiveFarmsCount" else null,
             onClick = if (isFirstTimeNoFarm) onAddFirstFarm else onNavigateToCrops
         ),
         BentoNavItem(
-            title = if (isMarathi) "बटाई करार" else "Batai Agreements",
-            subtitle = if (isMarathi) "५०:५० / ६०:४० नफा वाटप आणि नियम" else "50:50 / 60:40 split & partner rules",
+            title = if (isMarathi) "बटाई करार" else "Batai Partners",
+            subtitle = if (isMarathi) "५०:५० / ६०:४० नफा आणि खर्च नियम" else "50:50 / 60:40 split & partner rules",
             icon = Icons.Default.Handshake,
             iconBgLight = PastelOrangeBgLight,
             iconTintLight = PastelOrangeIconLight,
@@ -165,7 +187,7 @@ fun DashboardScreen(
         ),
         BentoNavItem(
             title = strings.sharedAgreements,
-            subtitle = if (isMarathi) "शेती खर्च आणि पीक वाटणी नोंदवा" else "Record farm expenses & Batai split",
+            subtitle = if (isMarathi) "शेती खर्च आणि पीक वाटणी" else "Track farm & crop expenses",
             icon = Icons.Default.AccountBalance,
             iconBgLight = PastelAmberBgLight,
             iconTintLight = PastelAmberIconLight,
@@ -175,7 +197,7 @@ fun DashboardScreen(
         ),
         BentoNavItem(
             title = strings.inventoryStock,
-            subtitle = if (isMarathi) "बियाणे, खते, इंधन आणि साठा" else "Seeds, fertilizers & warehouse stock",
+            subtitle = if (isMarathi) "बियाणे, खते आणि माल साठा" else "Seeds, fertilizers & stock",
             icon = Icons.Default.Inventory,
             iconBgLight = PastelEmeraldBgLight,
             iconTintLight = PastelEmeraldIconLight,
@@ -184,8 +206,25 @@ fun DashboardScreen(
             onClick = onNavigateToInventory
         ),
         BentoNavItem(
+            title = strings.labourAttendance,
+            subtitle = if (isMarathi) {
+                if (dashboardSummaryState.workersCount == 0) "हजेरी, उचल आणि पगार"
+                else "कामगार: ${dashboardSummaryState.workersCount} • हजेरी व पगार"
+            } else {
+                if (dashboardSummaryState.workersCount == 0) "Attendance, advances & wages"
+                else "Workers: ${dashboardSummaryState.workersCount} • Attendance"
+            },
+            icon = Icons.Default.Groups,
+            iconBgLight = PastelPurpleBgLight,
+            iconTintLight = PastelPurpleIconLight,
+            iconBgDark = PastelPurpleBgDark,
+            iconTintDark = PastelPurpleIconDark,
+            badgeText = if (dashboardSummaryState.workersCount > 0) "${dashboardSummaryState.workersCount}" else null,
+            onClick = onNavigateToLabour
+        ),
+        BentoNavItem(
             title = strings.irrigationSchedules,
-            subtitle = if (isMarathi) "पाणी नियोजन आणि सिंचन नोंदी" else "Watering schedules & water logs",
+            subtitle = if (isMarathi) "पाणी नियोजन आणि सिंचन नोंदी" else "Watering schedules & logs",
             icon = Icons.Default.WaterDrop,
             iconBgLight = PastelSkyBgLight,
             iconTintLight = PastelSkyIconLight,
@@ -194,24 +233,8 @@ fun DashboardScreen(
             onClick = onNavigateToIrrigation
         ),
         BentoNavItem(
-            title = strings.labourAttendance,
-            subtitle = if (isMarathi) {
-                if (dashboardSummaryState.workersCount == 0) "दैनिक हजेरी, उचल आणि पगार"
-                else "कामगार: ${dashboardSummaryState.workersCount} • हजेरी व उचल"
-            } else {
-                if (dashboardSummaryState.workersCount == 0) "Daily attendance, advances & wages"
-                else "Workers: ${dashboardSummaryState.workersCount} • Attendance & wages"
-            },
-            icon = Icons.Default.Groups,
-            iconBgLight = PastelPurpleBgLight,
-            iconTintLight = PastelPurpleIconLight,
-            iconBgDark = PastelPurpleBgDark,
-            iconTintDark = PastelPurpleIconDark,
-            onClick = onNavigateToLabour
-        ),
-        BentoNavItem(
             title = strings.harvestSaleTitle,
-            subtitle = if (isMarathi) "काढणी नोंदी, माल साठा व विक्री" else "Harvest rounds, lots & sales income",
+            subtitle = if (isMarathi) "काढणी नोंदी, लॉट आणि विक्री" else "Harvest lots, buyers & sales",
             icon = Icons.Default.Agriculture,
             iconBgLight = PastelTealBgLight,
             iconTintLight = PastelTealIconLight,
@@ -221,7 +244,7 @@ fun DashboardScreen(
         ),
         BentoNavItem(
             title = strings.pdfReports,
-            subtitle = if (isMarathi) "पीकनिहाय नफा-तोटा आणि बटाई अहवाल" else "Crop-wise P&L & Batai settlement",
+            subtitle = if (isMarathi) "पीक नफा-तोटा आणि बटाई हिशोब" else "Analytics, P&L & PDF reports",
             icon = Icons.Default.PictureAsPdf,
             iconBgLight = PastelRoseBgLight,
             iconTintLight = PastelRoseIconLight,
@@ -233,23 +256,14 @@ fun DashboardScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            DashboardTopBar(
-                village = state.registeredVillage,
-                language = state.language,
-                syncState = dashboardSummaryState.syncState,
-                onSyncClick = onSyncClick,
-                onToggleLanguage = onToggleLanguage
-            )
-        }
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
@@ -259,55 +273,129 @@ fun DashboardScreen(
                 ) {
                     Column(
                         modifier = Modifier.widthIn(max = 600.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        // 1. Compact Farmer Greeting Header Card
-                        FarmerGreetingCard(
-                            farmerName = state.registeredFarmerName.ifBlank {
-                                if (isMarathi) "शेतकरी मित्र" else "Farmer"
-                            },
-                            village = state.registeredVillage.ifBlank {
-                                if (isMarathi) "महाराष्ट्र" else "Maharashtra"
-                            },
-                            isMarathi = isMarathi,
-                            isDark = isDark,
-                            onViewPnlClick = onNavigateToReports
+                        // ====================================================
+                        // SECTION 1 — Greeting Header
+                        // ====================================================
+                        GreetingHeader(
+                            greeting = if (isMarathi) "नमस्कार" else "Namaskar",
+                            userName = farmerName,
+                            currentDate = "$formattedDate • 📍 $village",
+                            actions = {
+                                IconButton(
+                                    onClick = onSyncClick,
+                                    enabled = dashboardSummaryState.syncState !is SyncState.Syncing,
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .testTag("topbar_sync_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (dashboardSummaryState.syncState is SyncState.Success) {
+                                            Icons.Default.CloudDone
+                                        } else {
+                                            Icons.Default.CloudSync
+                                        },
+                                        contentDescription = "Sync Cloud",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val next = if (state.language == AppLanguage.MARATHI) {
+                                                AppLanguage.ENGLISH
+                                            } else {
+                                                AppLanguage.MARATHI
+                                            }
+                                            onToggleLanguage(next)
+                                        }
+                                        .testTag("dashboard_lang_toggle")
+                                ) {
+                                    Text(
+                                        text = if (state.language == AppLanguage.MARATHI) "EN" else "मराठी",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                         )
 
-                        // 2. First-Time Onboarding Card: Shown FIRST when the farmer has 0 farms
+                        // First-Time Onboarding Prompt (when 0 farms exist)
                         if (isFirstTimeNoFarm) {
-                            FirstTimeAddFarmCard(
+                            FirstTimeAddFarmBanner(
                                 isMarathi = isMarathi,
                                 isDark = isDark,
                                 onAddFirstFarmClick = onAddFirstFarm
                             )
                         }
 
-                        // 3. Gradient Hero KPI Summary Card (3 Translucent Metric Boxes)
-                        HeroSeasonKpiCard(
-                            totalIncome = formatInr(dashboardSummaryState.totalIncome),
-                            totalExpense = formatInr(dashboardSummaryState.totalExpense),
-                            netProfit = formatInr(dashboardSummaryState.netProfit),
-                            incomeLabel = strings.totalIncomeLabel,
-                            expenseLabel = strings.totalExpenseLabel,
-                            netProfitLabel = strings.netProfitLabel,
-                            isMarathi = isMarathi
+                        // ====================================================
+                        // SECTION 2 — Hero KPI Card (24dp Radius, 3 Translucent Metric Boxes)
+                        // ====================================================
+                        HeroKpiCard(
+                            title = if (isMarathi) "हंगाम आर्थिक सारांश" else "Season Financial Summary",
+                            primaryValue = formatInr(dashboardSummaryState.netProfit),
+                            subtitle = if (isMarathi) {
+                                "${strings.netProfitLabel} • $effectiveFarmsCount शेत • ${dashboardSummaryState.activeCropsCount} सक्रिय पिके"
+                            } else {
+                                "${strings.netProfitLabel} • $effectiveFarmsCount Farms • ${dashboardSummaryState.activeCropsCount} Active Crops"
+                            },
+                            badgeText = if (isMarathi) "खरीप २०२६" else "Kharif 2026",
+                            metrics = listOf(
+                                HeroMetricItem(
+                                    icon = Icons.AutoMirrored.Filled.TrendingUp,
+                                    value = formatInr(dashboardSummaryState.totalIncome),
+                                    label = strings.totalIncomeLabel
+                                ),
+                                HeroMetricItem(
+                                    icon = Icons.AutoMirrored.Filled.TrendingDown,
+                                    value = formatInr(dashboardSummaryState.totalExpense),
+                                    label = strings.totalExpenseLabel
+                                ),
+                                HeroMetricItem(
+                                    icon = Icons.Default.AccountBalanceWallet,
+                                    value = formatInr(dashboardSummaryState.netProfit),
+                                    label = strings.netProfitLabel
+                                )
+                            )
                         )
 
-                        // 4. 2-Column Bento Grid of Navigation Cards
+                        // ====================================================
+                        // SECTION 3 — Bento Grid (Responsive 2-Column Navigation Cards)
+                        // ====================================================
                         Column(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            SectionHeader(
+                                title = if (isMarathi) "शेती व्यवस्थापन विभाग" else "Farm Management Modules",
+                                subtitle = if (isMarathi) "सर्व प्रमुख साधने एकाच ठिकाणी" else "Quick access to core operations",
+                                actionLabel = if (isMarathi) "अहवाल पहा →" else "Analytics →",
+                                onActionClick = onNavigateToReports
+                            )
+
                             bentoItems.chunked(2).forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     rowItems.forEach { item ->
-                                        BentoModuleCard(
-                                            item = item,
-                                            isDark = isDark,
+                                        BentoNavigationCard(
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            icon = item.icon,
+                                            iconBgColor = if (isDark) item.iconBgDark else item.iconBgLight,
+                                            iconTintColor = if (isDark) item.iconTintDark else item.iconTintLight,
+                                            badgeText = item.badgeText,
+                                            onClick = item.onClick,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -318,13 +406,101 @@ fun DashboardScreen(
                             }
                         }
 
-                        FarmSnapshotCard(
-                            farms = effectiveFarmsCount,
-                            crops = dashboardSummaryState.activeCropsCount,
-                            workers = dashboardSummaryState.workersCount,
-                            isMarathi = isMarathi,
-                            onOpenFarms = onNavigateToCrops
-                        )
+                        // ====================================================
+                        // SECTION 4 — Recent Activity & Farm Snapshot
+                        // ====================================================
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            SectionHeader(
+                                title = if (isMarathi) "अलीकडील घडामोडी" else "Recent Activity",
+                                subtitle = if (isMarathi) "ताजे खर्च आणि विक्री व्यवहार" else "Latest recorded farm expenses and crop sales",
+                                actionLabel = if (isMarathi) "सर्व खर्च" else "View All",
+                                onActionClick = onNavigateToExpenses
+                            )
+
+                            if (dashboardSummaryState.recentActivities.isEmpty()) {
+                                StandardTonalCard(
+                                    onClick = onNavigateToExpenses
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier.size(42.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ReceiptLong,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isMarathi) "अद्याप कोणताही व्यवहार नोंदवलेला नाही" else "No recent transactions yet",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = if (isMarathi) "पहिला शेती खर्च किंवा विक्री नोंदवण्यासाठी येथे टॅप करा" else "Tap to record your first farm expense or crop sale",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                dashboardSummaryState.recentActivities.forEach { activity ->
+                                    val dateStr = remember(activity.dateMillis) {
+                                        SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(activity.dateMillis))
+                                    }
+                                    ListItemCard(
+                                        title = activity.title,
+                                        subtitle = activity.subtitle.ifBlank { dateStr },
+                                        supportingText = dateStr,
+                                        icon = if (activity.isIncome) Icons.Default.Agriculture else Icons.Default.AccountBalance,
+                                        iconBgColor = if (activity.isIncome) {
+                                            if (isDark) PastelEmeraldBgDark else PastelEmeraldBgLight
+                                        } else {
+                                            if (isDark) PastelAmberBgDark else PastelAmberBgLight
+                                        },
+                                        iconTintColor = if (activity.isIncome) {
+                                            if (isDark) PastelEmeraldIconDark else PastelEmeraldIconLight
+                                        } else {
+                                            if (isDark) PastelAmberIconDark else PastelAmberIconLight
+                                        },
+                                        trailingTitle = (if (activity.isIncome) "+" else "-") + formatInr(activity.amountRupees),
+                                        trailingTitleColor = if (activity.isIncome) Krushi700 else MaterialTheme.colorScheme.onSurface,
+                                        badgeText = if (activity.isIncome) {
+                                            if (isMarathi) "विक्री" else "Income"
+                                        } else {
+                                            if (isMarathi) "खर्च" else "Expense"
+                                        },
+                                        badgeStatus = if (activity.isIncome) BadgeStatus.SUCCESS else BadgeStatus.WARNING,
+                                        onClick = if (activity.isIncome) onNavigateToHarvestSales else onNavigateToExpenses
+                                    )
+                                }
+                            }
+
+                            FarmSnapshotCard(
+                                farms = effectiveFarmsCount,
+                                crops = dashboardSummaryState.activeCropsCount,
+                                workers = dashboardSummaryState.workersCount,
+                                isMarathi = isMarathi,
+                                onOpenFarms = onNavigateToCrops
+                            )
+                        }
                     }
                 }
             }
@@ -333,171 +509,51 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun FirstTimeAddFarmCard(
+private fun FirstTimeAddFarmBanner(
     isMarathi: Boolean,
     isDark: Boolean,
     onAddFirstFarmClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("first_time_add_farm_card"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isDark) Krushi800.copy(alpha = 0.35f) else Krushi100.copy(alpha = 0.65f)
-        ),
-        border = BorderStroke(1.5.dp, Krushi700),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    StandardTonalCard(
+        modifier = Modifier.testTag("first_time_add_farm_card"),
+        containerColor = if (isDark) Krushi800.copy(alpha = 0.28f) else Krushi100.copy(alpha = 0.55f),
+        borderColor = Krushi700
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Krushi700
-                ) {
-                    Text(
-                        text = if (isMarathi) "पायरी १ • प्रथम शेत जोडा" else "STEP 1 • START HERE",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.Default.Eco,
-                    contentDescription = null,
-                    tint = if (isDark) Krushi100 else Krushi800,
-                    modifier = Modifier.size(22.dp)
+                StatusBadge(
+                    text = if (isMarathi) "पायरी ०१ • येथून सुरुवात करा" else "STEP 01 • GET STARTED",
+                    status = BadgeStatus.SUCCESS,
+                    icon = Icons.Default.Eco
                 )
             }
-
             Text(
-                text = if (isMarathi) "प्रथम तुमचे शेत आणि पीक जोडा" else "Add Your First Farm & Crop",
+                text = if (isMarathi) "प्रथम तुमचे शेत आणि पीक जोडा" else "Set Up Your First Farm & Crop",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-
             Text(
                 text = if (isMarathi) {
                     "खर्च, बटाई करार, सिंचन आणि नफा-तोटा अहवाल सुरू करण्यासाठी प्रथम तुमचे शेत आणि हंगामातील पीक नोंदवा."
                 } else {
-                    "Set up your farm name, total area, and season crop first to unlock expenses, Batai splits, irrigation, and reports."
+                    "Configure your farm name, land area, and seasonal crop to unlock expenses, Batai splits, and analytics."
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            Button(
+            PrimaryButton(
+                text = if (isMarathi) "पहिले शेत आणि पीक जोडा" else "Add First Farm & Crop",
                 onClick = onAddFirstFarmClick,
+                icon = Icons.Default.Add,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("btn_add_first_farm"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Krushi700,
-                    contentColor = Color.White
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isMarathi) "+ पहिले शेत आणि पीक जोडा" else "+ Add First Farm & Crop",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardTopBar(
-    village: String,
-    language: AppLanguage,
-    syncState: SyncState,
-    onSyncClick: () -> Unit,
-    onToggleLanguage: (AppLanguage) -> Unit
-) {
-    val isMarathi = language == AppLanguage.MARATHI
-    val subtitleVillage = village.ifBlank { if (isMarathi) "महाराष्ट्र" else "Maharashtra" }
-
-    Surface(
-        color = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(id = R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isMarathi) "खरीप २०२६ • $subtitleVillage" else "Kharif 2026 • $subtitleVillage",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onSyncClick,
-                    enabled = syncState !is SyncState.Syncing,
-                    modifier = Modifier.testTag("topbar_sync_button")
-                ) {
-                    Icon(
-                        imageVector = if (syncState is SyncState.Success) Icons.Default.CloudDone else Icons.Default.CloudSync,
-                        contentDescription = "Sync Cloud",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable {
-                            val next = if (language == AppLanguage.MARATHI) AppLanguage.ENGLISH else AppLanguage.MARATHI
-                            onToggleLanguage(next)
-                        }
-                        .testTag("dashboard_lang_toggle")
-                ) {
-                    Text(
-                        text = if (language == AppLanguage.MARATHI) "EN" else "मराठी",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
-            }
+                    .testTag("btn_add_first_farm")
+            )
         }
     }
 }
@@ -510,287 +566,97 @@ private fun FarmSnapshotCard(
     isMarathi: Boolean,
     onOpenFarms: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().testTag("farm_snapshot_card"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    StandardTonalCard(
+        modifier = Modifier.testTag("farm_snapshot_card")
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                    Icon(Icons.Default.Landscape, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(9.dp).size(20.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Landscape,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 Column {
-                    Text(if (isMarathi) "शेतीची झलक" else "Farm at a glance", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(if (isMarathi) "तुमच्या सध्याच्या नोंदी" else "Your current records", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                SnapshotMetric(if (isMarathi) "शेत" else "Farms", farms)
-                SnapshotMetric(if (isMarathi) "सक्रिय पिके" else "Active crops", crops)
-                SnapshotMetric(if (isMarathi) "कामगार" else "Workers", workers)
-            }
-            androidx.compose.material3.OutlinedButton(onClick = onOpenFarms, modifier = Modifier.fillMaxWidth()) {
-                Text(if (isMarathi) "शेत आणि पिके व्यवस्थापित करा" else "Manage farms and crops")
-            }
-        }
-    }
-}
-
-@Composable
-private fun SnapshotMetric(label: String, value: Int) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(value.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun FarmerGreetingCard(
-    farmerName: String,
-    village: String,
-    isMarathi: Boolean,
-    isDark: Boolean,
-    onViewPnlClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isMarathi) "नमस्कार 🙏" else "Namaskar 🙏",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = farmerName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "📍 $village",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isDark) Krushi800.copy(alpha = 0.6f) else Krushi100.copy(alpha = 0.7f),
-                border = BorderStroke(1.dp, if (isDark) Krushi700 else Krushi700.copy(alpha = 0.3f)),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onViewPnlClick)
-            ) {
-                Text(
-                    text = if (isMarathi) "नफा-तोटा पहा →" else "View P&L →",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isDark) Krushi100 else Krushi800,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroSeasonKpiCard(
-    totalIncome: String,
-    totalExpense: String,
-    netProfit: String,
-    incomeLabel: String,
-    expenseLabel: String,
-    netProfitLabel: String,
-    isMarathi: Boolean
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(Krushi800, Krushi700)
-                )
-            )
-            .padding(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isMarathi) "हंगाम सारांश" else "Season Overview",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Krushi100
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.20f)
-                ) {
                     Text(
-                        text = if (isMarathi) "खरीप २०२६" else "Kharif 2026",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        text = if (isMarathi) "शेतीची झलक" else "Farm Overview",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isMarathi) "तुमच्या सक्रिय नोंदींचा सारांश" else "Active operational summary",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HeroTranslucentMetricBox(
-                    label = incomeLabel,
-                    amount = totalIncome,
-                    amountColor = Color(0xFF6EE7B7),
-                    backgroundColor = Color.Black.copy(alpha = 0.18f),
-                    borderColor = Color.Transparent,
+                SnapshotStatTile(
+                    label = if (isMarathi) "शेत" else "Farms",
+                    value = farms.toString(),
                     modifier = Modifier.weight(1f)
                 )
-                HeroTranslucentMetricBox(
-                    label = expenseLabel,
-                    amount = totalExpense,
-                    amountColor = Color(0xFFFCD34D),
-                    backgroundColor = Color.Black.copy(alpha = 0.18f),
-                    borderColor = Color.Transparent,
+                SnapshotStatTile(
+                    label = if (isMarathi) "सक्रिय पिके" else "Active Crops",
+                    value = crops.toString(),
                     modifier = Modifier.weight(1f)
                 )
-                HeroTranslucentMetricBox(
-                    label = netProfitLabel,
-                    amount = netProfit,
-                    amountColor = Color.White,
-                    backgroundColor = Color.White.copy(alpha = 0.16f),
-                    borderColor = Color.White.copy(alpha = 0.24f),
-                    isExtraBold = true,
+                SnapshotStatTile(
+                    label = if (isMarathi) "कामगार" else "Workers",
+                    value = workers.toString(),
                     modifier = Modifier.weight(1f)
                 )
             }
+            SecondaryButton(
+                text = if (isMarathi) "शेत आणि पिके व्यवस्थापित करा" else "Manage Farms & Crops",
+                onClick = onOpenFarms,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
 
 @Composable
-private fun HeroTranslucentMetricBox(
+private fun SnapshotStatTile(
     label: String,
-    amount: String,
-    amountColor: Color,
-    backgroundColor: Color,
-    borderColor: Color,
-    isExtraBold: Boolean = false,
+    value: String,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(backgroundColor)
-            .then(
-                if (borderColor != Color.Transparent) {
-                    Modifier.border(1.dp, borderColor, RoundedCornerShape(12.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .padding(horizontal = 10.dp, vertical = 10.dp)
-    ) {
-        Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = Krushi100,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = amount,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = if (isExtraBold) FontWeight.ExtraBold else FontWeight.Bold,
-                color = amountColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun BentoModuleCard(
-    item: BentoNavItem,
-    isDark: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val iconBg = if (isDark) item.iconBgDark else item.iconBgLight
-    val iconTint = if (isDark) item.iconTintDark else item.iconTintLight
-
-    Card(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = item.onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = iconBg,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall,
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.primary
             )
-
-            Spacer(modifier = Modifier.height(3.dp))
-
             Text(
-                text = item.subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

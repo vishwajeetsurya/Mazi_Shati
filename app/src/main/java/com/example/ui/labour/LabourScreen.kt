@@ -1,10 +1,10 @@
 package com.example.ui.labour
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -28,14 +26,11 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -57,8 +52,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,21 +60,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.components.KrushiFeatureTopBar
-import com.example.ui.components.NumberedFormSection
 import com.example.data.model.labour.AttendanceStatus
 import com.example.data.model.labour.LabourAttendance
 import com.example.data.model.labour.LabourPayout
 import com.example.data.model.labour.PayoutType
 import com.example.data.model.labour.WorkerFinancialSummary
 import com.example.data.model.labour.WorkerType
+import com.example.ui.components.BadgeStatus
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HeroKpiCard
+import com.example.ui.components.KrushiFeatureTopBar
+import com.example.ui.components.KrushiHeroMetric
+import com.example.ui.components.KrushiSearchBar
+import com.example.ui.components.NumberedFormSection
+import com.example.ui.components.PrimaryButton
+import com.example.ui.components.ProfileAvatar
+import com.example.ui.components.StandardTonalCard
+import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.AppLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -97,6 +98,7 @@ fun LabourScreen(
     val strings = state.strings
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             KrushiFeatureTopBar(
                 title = stringResource(id = R.string.labour_title),
@@ -163,6 +165,20 @@ private fun WorkersListTab(
 ) {
     val summaries = state.workerSummaries
     val strings = state.strings
+    val isMarathi = state.language == AppLanguage.MARATHI
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filteredSummaries = remember(summaries, searchQuery) {
+        if (searchQuery.isBlank()) summaries
+        else summaries.filter {
+            val q = searchQuery.trim().lowercase()
+            it.worker.name.lowercase().contains(q) ||
+                it.worker.phone.lowercase().contains(q) ||
+                it.worker.specialty.lowercase().contains(q)
+        }
+    }
+
+    val totalPayable = remember(summaries) { summaries.sumOf { it.remainingBalanceRupees }.toInt() }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -171,85 +187,74 @@ private fun WorkersListTab(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 600.dp)
-                .padding(horizontal = 16.dp),
+                .widthIn(max = 640.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Worker Summary Hero KPI + Quick Add
             item {
-                Spacer(modifier = Modifier.height(6.dp))
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(id = R.string.labour_total_registered_workers),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "${summaries.size} ${stringResource(id = R.string.labour_workers_suffix)}",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                HeroKpiCard(
+                    title = stringResource(id = R.string.labour_total_registered_workers),
+                    subtitle = if (isMarathi) "दैनिक हजेरी, उचल आणि मजुरी हिशोब" else "Workforce attendance, advances & wage balances",
+                    metrics = listOf(
+                        KrushiHeroMetric(
+                            value = "${summaries.size}",
+                            label = stringResource(id = R.string.labour_workers_suffix),
+                            icon = Icons.Default.Groups
+                        ),
+                        KrushiHeroMetric(
+                            value = "${state.todayPresentCount}",
+                            label = if (isMarathi) "आज हजर" else "Present Today",
+                            icon = Icons.Default.CalendarMonth
+                        ),
+                        KrushiHeroMetric(
+                            value = "₹$totalPayable",
+                            label = if (isMarathi) "देय बाकी" else "Payable Due",
+                            icon = Icons.Default.Payments
+                        )
+                    )
+                )
+            }
 
-                        Button(
-                            onClick = { viewModel.selectTab(LabourTab.ADD_WORKER) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.testTag("quick_add_worker_btn")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(id = R.string.labour_add_short))
-                        }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KrushiSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = if (isMarathi) "मजूर नाव किंवा काम शोधा..." else "Search worker name, phone, or skill...",
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Button(
+                        onClick = { viewModel.selectTab(LabourTab.ADD_WORKER) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("quick_add_worker_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(id = R.string.labour_add_short), fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            if (summaries.isEmpty()) {
+            if (filteredSummaries.isEmpty()) {
                 item {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 32.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Groups,
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = strings.noWorkersYet,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { viewModel.selectTab(LabourTab.ADD_WORKER) }) {
-                                Text(strings.addWorkerTab)
-                            }
-                        }
-                    }
+                    EmptyStateCard(
+                        icon = Icons.Default.Groups,
+                        title = strings.noWorkersYet,
+                        subtitle = if (isMarathi) "शेतातील मजूर नोंदणी करा आणि रोजची हजेरी व मजुरी राखा." else "Register farm workers to track attendance, advances, and wage settlements.",
+                        actionLabel = strings.addWorkerTab,
+                        onAction = { viewModel.selectTab(LabourTab.ADD_WORKER) }
+                    )
                 }
             } else {
-                items(summaries, key = { it.worker.id }) { summary ->
+                items(filteredSummaries, key = { it.worker.id }) { summary ->
                     WorkerProfileCard(
                         summary = summary,
                         strings = strings,
@@ -295,21 +300,18 @@ private fun WorkerProfileCard(
         WorkerType.MONTHLY -> stringResource(id = R.string.labour_type_monthly)
     }
 
-    val typeContainerColor = when (worker.typeEnum) {
-        WorkerType.FAMILY_LABOUR -> MaterialTheme.colorScheme.tertiaryContainer
-        WorkerType.DAILY -> MaterialTheme.colorScheme.secondaryContainer
-        WorkerType.MONTHLY -> MaterialTheme.colorScheme.primaryContainer
+    val badgeStatus = when (worker.typeEnum) {
+        WorkerType.FAMILY_LABOUR -> BadgeStatus.INFO
+        WorkerType.DAILY -> BadgeStatus.SUCCESS
+        WorkerType.MONTHLY -> BadgeStatus.WARNING
     }
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    StandardTonalCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("worker_card_${worker.id}")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -319,19 +321,10 @@ private fun WorkerProfileCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
+                    ProfileAvatar(
+                        name = worker.name,
+                        size = 44.dp
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
@@ -360,18 +353,11 @@ private fun WorkerProfileCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = typeContainerColor
-                    ) {
-                        Text(
-                            text = typeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    IconButton(onClick = onEditWorker, modifier = Modifier.size(32.dp)) {
+                    StatusBadge(
+                        label = typeLabel,
+                        status = badgeStatus
+                    )
+                    IconButton(onClick = onEditWorker, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Edit Worker",
@@ -379,7 +365,7 @@ private fun WorkerProfileCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    IconButton(onClick = onDeleteWorker, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onDeleteWorker, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Delete Worker",
@@ -391,7 +377,6 @@ private fun WorkerProfileCard(
             }
 
             if (worker.specialty.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Default.Work,
@@ -408,7 +393,7 @@ private fun WorkerProfileCard(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            HorizontalDivider()
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -459,66 +444,69 @@ private fun WorkerProfileCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(8.dp),
+                    modifier = Modifier.padding(10.dp),
                     horizontalArrangement = Arrangement.SpaceAround
                 ) {
                     Text(
                         text = "${stringResource(id = R.string.labour_earned_prefix)} ₹${summary.totalEarnedRupees.toInt()}",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = "${stringResource(id = R.string.labour_advance_prefix)} ₹${summary.totalAdvancesRupees.toInt()}",
                         style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.tertiary
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(id = R.string.labour_mark_today_attendance),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-            Text(
-                text = stringResource(id = R.string.labour_mark_today_attendance),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onMarkAttendance(AttendanceStatus.FULL_DAY) },
-                    modifier = Modifier.weight(1f).height(38.dp),
-                    shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(stringResource(id = R.string.labour_full_short))
-                }
-                OutlinedButton(
-                    onClick = { onMarkAttendance(AttendanceStatus.HALF_DAY) },
-                    modifier = Modifier.weight(1f).height(38.dp),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(id = R.string.labour_half_short))
-                }
-                OutlinedButton(
-                    onClick = { onMarkAttendance(AttendanceStatus.ABSENT) },
-                    modifier = Modifier.weight(1f).height(38.dp),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(id = R.string.labour_absent_short))
+                    OutlinedButton(
+                        onClick = { onMarkAttendance(AttendanceStatus.FULL_DAY) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(stringResource(id = R.string.labour_full_short))
+                    }
+                    OutlinedButton(
+                        onClick = { onMarkAttendance(AttendanceStatus.HALF_DAY) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(stringResource(id = R.string.labour_half_short))
+                    }
+                    OutlinedButton(
+                        onClick = { onMarkAttendance(AttendanceStatus.ABSENT) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(stringResource(id = R.string.labour_absent_short))
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -526,18 +514,20 @@ private fun WorkerProfileCard(
             ) {
                 Button(
                     onClick = onQuickAdvance,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(strings.quickAdvanceButton)
+                    Text(strings.quickAdvanceButton, fontWeight = FontWeight.SemiBold)
                 }
 
                 Button(
                     onClick = onSettleWages,
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(strings.settleWageButton)
+                    Text(strings.settleWageButton, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -556,6 +546,7 @@ private fun AttendanceTab(
     val workers = state.workers
     val farms = state.farms
     val selectedWorker = workers.find { it.id == form.selectedWorkerId }
+    val isMarathi = state.language == AppLanguage.MARATHI
 
     var showDatePicker by remember { mutableStateOf(false) }
     var workerDropdownExpanded by remember { mutableStateOf(false) }
@@ -576,110 +567,42 @@ private fun AttendanceTab(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.todayAttendanceSummary,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondary
-                            ) {
-                                Text(
-                                    text = selectedDateStr,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = strings.presentWorkersLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = "${state.todayPresentCount} ${stringResource(id = R.string.labour_present_suffix)}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-
-                            Column {
-                                Text(
-                                    text = strings.absentWorkersLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = "${state.todayAbsentCount} ${stringResource(id = R.string.labour_absent_short)}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = strings.totalDayWageLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = "₹${state.totalTodayWageRupees.toInt()}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
+                HeroKpiCard(
+                    title = strings.todayAttendanceSummary,
+                    subtitle = selectedDateStr,
+                    metrics = listOf(
+                        KrushiHeroMetric(
+                            value = "${state.todayPresentCount}",
+                            label = strings.presentWorkersLabel,
+                            icon = Icons.Default.Check
+                        ),
+                        KrushiHeroMetric(
+                            value = "${state.todayAbsentCount}",
+                            label = strings.absentWorkersLabel,
+                            icon = Icons.Default.Groups
+                        ),
+                        KrushiHeroMetric(
+                            value = "₹${state.totalTodayWageRupees.toInt()}",
+                            label = strings.totalDayWageLabel,
+                            icon = Icons.Default.Payments
+                        )
+                    )
+                )
             }
 
-            // GROUPED CARD 1: Worker & Timing
+            // 01 — Attendance Details
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
+                NumberedFormSection(
+                    number = 1,
+                    title = stringResource(id = R.string.labour_card_attendance_timing),
+                    description = if (isMarathi) "तारीख, मजूर आणि हजेरी स्थिती निवडा" else "Select date, worker & attendance status"
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.labour_card_attendance_timing),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
                             onClick = { showDatePicker = true },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null)
@@ -694,7 +617,6 @@ private fun AttendanceTab(
                             expanded = workerDropdownExpanded,
                             onExpandedChange = { workerDropdownExpanded = it }
                         ) {
-                            val selectedWorker = workers.find { it.id == form.selectedWorkerId }
                             OutlinedTextField(
                                 value = selectedWorker?.name ?: "",
                                 onValueChange = {},
@@ -735,28 +657,6 @@ private fun AttendanceTab(
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            // GROUPED CARD 2: Status, Farm & Wage Rate
-            item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.labour_card_attendance_task),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -769,44 +669,36 @@ private fun AttendanceTab(
                                 leadingIcon = if (form.status == AttendanceStatus.FULL_DAY) {
                                     { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = form.status == AttendanceStatus.HALF_DAY,
                                 onClick = { viewModel.onAttendanceStatusSelect(AttendanceStatus.HALF_DAY) },
                                 label = { Text(strings.statusHalfDay) },
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = form.status == AttendanceStatus.ABSENT,
                                 onClick = { viewModel.onAttendanceStatusSelect(AttendanceStatus.ABSENT) },
                                 label = { Text(strings.statusAbsent) },
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                }
+            }
 
-                        AnimatedVisibility(visible = selectedWorker?.typeEnum == WorkerType.FAMILY_LABOUR) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (form.isUnpaidFamilyLabour) {
-                                        if (state.language == AppLanguage.MARATHI) "कुटुंबीयांची विनामूल्य मदत" else "Record as unpaid family help"
-                                    } else {
-                                        if (state.language == AppLanguage.MARATHI) "कुटुंबीयांना मजुरी द्या" else "Record paid family labour"
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Switch(
-                                    checked = !form.isUnpaidFamilyLabour,
-                                    onCheckedChange = { viewModel.onUnpaidFamilyLabourChange(!it) }
-                                )
-                            }
-                        }
-
+            // 02 — Work Details
+            item {
+                NumberedFormSection(
+                    number = 2,
+                    title = stringResource(id = R.string.labour_card_attendance_task),
+                    description = if (isMarathi) "शेतातील काम आणि संबंधित शेत निवडा" else "Specify work task and farm location"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = form.workDescription,
                             onValueChange = { viewModel.onAttendanceWorkDescriptionChange(it) },
@@ -848,6 +740,39 @@ private fun AttendanceTab(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // 03 — Payment Details
+            item {
+                NumberedFormSection(
+                    number = 3,
+                    title = if (isMarathi) "मजुरी दर तपशील" else "Payment Details",
+                    description = if (isMarathi) "आजचा लागू मजुरी दर आणि हजेरी जतन करा" else "Configure daily wage rate & save attendance"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AnimatedVisibility(visible = selectedWorker?.typeEnum == WorkerType.FAMILY_LABOUR) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (form.isUnpaidFamilyLabour) {
+                                        if (isMarathi) "कुटुंबीयांची विनामूल्य मदत" else "Record as unpaid family help"
+                                    } else {
+                                        if (isMarathi) "कुटुंबीयांना मजुरी द्या" else "Record paid family labour"
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Switch(
+                                    checked = !form.isUnpaidFamilyLabour,
+                                    onCheckedChange = { viewModel.onUnpaidFamilyLabourChange(!it) }
+                                )
+                            }
+                        }
 
                         OutlinedTextField(
                             value = form.customWageRateRupees,
@@ -871,16 +796,13 @@ private fun AttendanceTab(
                             )
                         }
 
-                        Button(
+                        PrimaryButton(
+                            text = strings.saveAttendanceButton,
                             onClick = { viewModel.saveAttendance() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("save_attendance_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(strings.saveAttendanceButton, fontWeight = FontWeight.Bold)
-                        }
+                                .testTag("save_attendance_btn")
+                        )
                     }
                 }
             }
@@ -951,27 +873,22 @@ private fun AttendanceItemRow(
     val dateFormat = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
     val dateText = dateFormat.format(Date(attendance.workDateMillis))
 
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     Text(
                         text = dateText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(6.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
 
@@ -992,27 +909,20 @@ private fun AttendanceItemRow(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = when (attendance.statusEnum) {
-                        AttendanceStatus.FULL_DAY -> MaterialTheme.colorScheme.primaryContainer
-                        AttendanceStatus.HALF_DAY -> MaterialTheme.colorScheme.secondaryContainer
-                        AttendanceStatus.ABSENT -> MaterialTheme.colorScheme.errorContainer
-                        AttendanceStatus.OVERTIME -> MaterialTheme.colorScheme.tertiaryContainer
+                StatusBadge(
+                    label = when (attendance.statusEnum) {
+                        AttendanceStatus.FULL_DAY -> stringResource(id = R.string.labour_full_short)
+                        AttendanceStatus.HALF_DAY -> stringResource(id = R.string.labour_half_short)
+                        AttendanceStatus.ABSENT -> stringResource(id = R.string.labour_absent_short)
+                        AttendanceStatus.OVERTIME -> stringResource(id = R.string.labour_ot_short)
+                    },
+                    status = when (attendance.statusEnum) {
+                        AttendanceStatus.FULL_DAY -> BadgeStatus.SUCCESS
+                        AttendanceStatus.HALF_DAY -> BadgeStatus.WARNING
+                        AttendanceStatus.ABSENT -> BadgeStatus.ERROR
+                        AttendanceStatus.OVERTIME -> BadgeStatus.INFO
                     }
-                ) {
-                    Text(
-                        text = when (attendance.statusEnum) {
-                            AttendanceStatus.FULL_DAY -> stringResource(id = R.string.labour_full_short)
-                            AttendanceStatus.HALF_DAY -> stringResource(id = R.string.labour_half_short)
-                            AttendanceStatus.ABSENT -> stringResource(id = R.string.labour_absent_short)
-                            AttendanceStatus.OVERTIME -> stringResource(id = R.string.labour_ot_short)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -1059,25 +969,13 @@ private fun WagesAdvanceTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // GROUPED CARD 1: Payout Type & Worker
+            // 01 — Payout Type & Worker
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
+                NumberedFormSection(
+                    number = 1,
+                    title = stringResource(id = R.string.labour_card_payout_details)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.labour_card_payout_details),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1089,6 +987,7 @@ private fun WagesAdvanceTab(
                                 leadingIcon = if (form.payoutType == PayoutType.ADVANCE) {
                                     { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
@@ -1098,6 +997,7 @@ private fun WagesAdvanceTab(
                                 leadingIcon = if (form.payoutType == PayoutType.WAGE_SETTLEMENT) {
                                     { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1142,25 +1042,13 @@ private fun WagesAdvanceTab(
                 }
             }
 
-            // GROUPED CARD 2: Amount, Notes & Expense Link
+            // 02 — Amount, Notes & Expense Link
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
+                NumberedFormSection(
+                    number = 2,
+                    title = stringResource(id = R.string.labour_card_payout_amount)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.labour_card_payout_amount),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = form.amountRupees,
                             onValueChange = { viewModel.onPayoutAmountChange(it) },
@@ -1222,16 +1110,13 @@ private fun WagesAdvanceTab(
                             )
                         }
 
-                        Button(
+                        PrimaryButton(
+                            text = strings.recordPayoutButton,
                             onClick = { viewModel.savePayout() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("save_payout_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(strings.recordPayoutButton, fontWeight = FontWeight.Bold)
-                        }
+                                .testTag("save_payout_btn")
+                        )
                     }
                 }
             }
@@ -1276,30 +1161,18 @@ private fun PayoutItemRow(
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
     val dateText = dateFormat.format(Date(payout.payoutDateMillis))
 
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (payout.typeEnum == PayoutType.ADVANCE) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = if (payout.typeEnum == PayoutType.ADVANCE) strings.payoutAdvance else strings.payoutSettlement,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    StatusBadge(
+                        label = if (payout.typeEnum == PayoutType.ADVANCE) strings.payoutAdvance else strings.payoutSettlement,
+                        status = if (payout.typeEnum == PayoutType.ADVANCE) BadgeStatus.WARNING else BadgeStatus.SUCCESS
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = payout.workerName,
@@ -1348,7 +1221,6 @@ private fun AddWorkerTab(
 
     var partnerDropdownExpanded by remember { mutableStateOf(false) }
 
-    // Centered responsive container with Modifier.widthIn(max = 600.dp) for tablet support
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -1373,7 +1245,7 @@ private fun AddWorkerTab(
                 )
             }
 
-            // Numbered sections keep identity, pay, and farm assignment data separate.
+            // 01 — Personal Details
             item {
                 NumberedFormSection(number = 1, title = stringResource(id = R.string.labour_card_basic_details)) {
                     Column(
@@ -1411,7 +1283,7 @@ private fun AddWorkerTab(
                 }
             }
 
-            // GROUPED CARD 2: Employment Type & Wage Rate
+            // 02 — Employment Details
             item {
                 NumberedFormSection(number = 2, title = stringResource(id = R.string.labour_card_wage_role)) {
                     Column(
@@ -1425,18 +1297,21 @@ private fun AddWorkerTab(
                                 selected = form.workerType == WorkerType.DAILY,
                                 onClick = { viewModel.onWorkerTypeChange(WorkerType.DAILY) },
                                 label = { Text(strings.typeCasual) },
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = form.workerType == WorkerType.FAMILY_LABOUR,
                                 onClick = { viewModel.onWorkerTypeChange(WorkerType.FAMILY_LABOUR) },
                                 label = { Text(strings.typeFamily) },
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = form.workerType == WorkerType.MONTHLY,
                                 onClick = { viewModel.onWorkerTypeChange(WorkerType.MONTHLY) },
                                 label = { Text(strings.typeContract) },
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1460,7 +1335,7 @@ private fun AddWorkerTab(
                 }
             }
 
-            // GROUPED CARD 3: Specialty, Village & Batai Link
+            // 03 — Additional Details
             item {
                 NumberedFormSection(number = 3, title = stringResource(id = R.string.labour_card_location_notes)) {
                     Column(
@@ -1553,16 +1428,13 @@ private fun AddWorkerTab(
                             )
                         }
 
-                        Button(
+                        PrimaryButton(
+                            text = strings.saveWorkerButton,
                             onClick = { viewModel.saveWorker() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("save_worker_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(strings.saveWorkerButton, fontWeight = FontWeight.Bold)
-                        }
+                                .testTag("save_worker_btn")
+                        )
                     }
                 }
             }

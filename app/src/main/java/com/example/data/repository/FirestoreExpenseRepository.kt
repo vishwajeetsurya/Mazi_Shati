@@ -51,7 +51,7 @@ class FirestoreExpenseRepository(
         farmId: String? = null,
         sessionId: String? = null
     ): Flow<List<Expense>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -84,7 +84,7 @@ class FirestoreExpenseRepository(
     }
 
     fun getExpense(ownerUid: String, expenseId: String): Flow<Expense?> = callbackFlow {
-        if (ownerUid.isBlank() || expenseId.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid) || expenseId.isBlank()) {
             trySend(null)
             close()
             return@callbackFlow

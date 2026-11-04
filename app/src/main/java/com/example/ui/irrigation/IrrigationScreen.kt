@@ -17,15 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -37,16 +35,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,13 +57,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.components.KrushiFeatureTopBar
-import com.example.ui.components.NumberedFormSection
 import com.example.data.model.irrigation.IrrigationDurationUnit
 import com.example.data.model.irrigation.IrrigationMethod
 import com.example.data.model.irrigation.IrrigationRecord
 import com.example.data.model.irrigation.WaterQuantityUnit
 import com.example.data.model.irrigation.WaterSource
+import com.example.ui.components.BadgeStatus
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HeroKpiCard
+import com.example.ui.components.KrushiFeatureTopBar
+import com.example.ui.components.KrushiHeroMetric
+import com.example.ui.components.NumberedFormSection
+import com.example.ui.components.PrimaryButton
+import com.example.ui.components.StandardTonalCard
+import com.example.ui.components.StatusBadge
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,10 +101,12 @@ fun IrrigationScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             KrushiFeatureTopBar(
                 title = stringResource(id = R.string.irrigation_title),
+                subtitle = stringResource(id = R.string.irrigation_record_subtitle),
                 onBack = onBackClick,
                 backDescription = stringResource(id = R.string.back),
                 backModifier = Modifier.testTag("irrigation_back_button")
@@ -114,17 +118,20 @@ fun IrrigationScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            TabRow(selectedTabIndex = selectedTabIndex) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
                 Tab(
                     selected = selectedTabIndex == 0,
                     onClick = { selectedTabIndex = 0 },
-                    text = { Text(strings.tabLogIrrigation) },
+                    text = { Text(strings.tabLogIrrigation, fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) }
                 )
                 Tab(
                     selected = selectedTabIndex == 1,
                     onClick = { selectedTabIndex = 1 },
-                    text = { Text("${strings.tabIrrigationLogs} (${state.records.size})") },
+                    text = { Text("${strings.tabIrrigationLogs} (${state.records.size})", fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Default.WaterDrop, contentDescription = null) }
                 )
             }
@@ -171,7 +178,6 @@ private fun IrrigationFormContent(
 ) {
     val strings = state.strings
 
-    // Centered responsive container (max 600.dp) for tablet support
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -183,27 +189,13 @@ private fun IrrigationFormContent(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 01 — Location & Crop Context
             item {
-                Text(
-                    text = stringResource(id = R.string.irrigation_record_header),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(id = R.string.irrigation_record_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Numbered sections group farm context, water use, and equipment costs.
-            item {
-                NumberedFormSection(number = 1, title = stringResource(id = R.string.irrigation_card_location_timing)) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Farm Selector with field-level isError & supportingText
+                NumberedFormSection(
+                    number = 1,
+                    title = stringResource(id = R.string.irrigation_card_location_timing)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         var farmExpanded by remember { mutableStateOf(false) }
                         val selectedFarm = state.farms.firstOrNull { it.id == state.selectedFarmId }
 
@@ -221,6 +213,7 @@ private fun IrrigationFormContent(
                                     { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
                                 },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = farmExpanded) },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .menuAnchor()
@@ -242,7 +235,6 @@ private fun IrrigationFormContent(
                             }
                         }
 
-                        // Plot Selector (Optional)
                         if (state.plots.isNotEmpty()) {
                             var plotExpanded by remember { mutableStateOf(false) }
                             val selectedPlot = state.plots.firstOrNull { it.id == state.selectedPlotId }
@@ -258,6 +250,7 @@ private fun IrrigationFormContent(
                                     readOnly = true,
                                     label = { Text(strings.irrigationPlotPrompt) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = plotExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor()
@@ -287,7 +280,6 @@ private fun IrrigationFormContent(
                             }
                         }
 
-                        // Crop Selector (Optional)
                         if (state.sessionCrops.isNotEmpty()) {
                             var cropExpanded by remember { mutableStateOf(false) }
                             val selectedCrop = state.sessionCrops.firstOrNull {
@@ -305,6 +297,7 @@ private fun IrrigationFormContent(
                                     readOnly = true,
                                     label = { Text(strings.irrigationCropPrompt) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor()
@@ -337,13 +330,13 @@ private fun IrrigationFormContent(
                 }
             }
 
-            // CARD 2: Method & Water Metrics
+            // 02 — Method & Water Metrics
             item {
-                NumberedFormSection(number = 2, title = stringResource(id = R.string.irrigation_card_method_metrics)) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Irrigation Method
+                NumberedFormSection(
+                    number = 2,
+                    title = stringResource(id = R.string.irrigation_card_method_metrics)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         var methodExpanded by remember { mutableStateOf(false) }
                         ExposedDropdownMenuBox(
                             expanded = methodExpanded,
@@ -355,6 +348,7 @@ private fun IrrigationFormContent(
                                 readOnly = true,
                                 label = { Text("${strings.irrigationMethodLabel} *") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = methodExpanded) },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .menuAnchor()
@@ -375,7 +369,6 @@ private fun IrrigationFormContent(
                             }
                         }
 
-                        // Water Source
                         var sourceExpanded by remember { mutableStateOf(false) }
                         ExposedDropdownMenuBox(
                             expanded = sourceExpanded,
@@ -387,6 +380,7 @@ private fun IrrigationFormContent(
                                 readOnly = true,
                                 label = { Text(strings.irrigationWaterSourceLabel) },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sourceExpanded) },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .menuAnchor()
@@ -407,7 +401,6 @@ private fun IrrigationFormContent(
                             }
                         }
 
-                        // Duration & Unit with field-level isError & supportingText
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -421,6 +414,7 @@ private fun IrrigationFormContent(
                                     { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("irrigation_duration_input")
@@ -438,6 +432,7 @@ private fun IrrigationFormContent(
                                     readOnly = true,
                                     label = { Text(strings.irrigationDurationUnitLabel) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor()
@@ -459,7 +454,6 @@ private fun IrrigationFormContent(
                             }
                         }
 
-                        // Water Quantity (Optional) with field-level isError & supportingText
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -473,6 +467,7 @@ private fun IrrigationFormContent(
                                     { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             )
 
@@ -488,6 +483,7 @@ private fun IrrigationFormContent(
                                     readOnly = true,
                                     label = { Text(strings.waterQuantityUnitLabel) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = qtyUnitExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor()
@@ -532,17 +528,19 @@ private fun IrrigationFormContent(
                 }
             }
 
-            // CARD 3: Equipment, Cost & Notes
+            // 03 — Equipment, Cost & Notes
             item {
-                NumberedFormSection(number = 3, title = stringResource(id = R.string.irrigation_card_equipment_cost)) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                NumberedFormSection(
+                    number = 3,
+                    title = stringResource(id = R.string.irrigation_card_equipment_cost)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = state.formPumpEquipment,
                             onValueChange = { viewModel.onPumpEquipmentChange(it) },
                             label = { Text(strings.pumpEquipmentLabel) },
                             placeholder = { Text(strings.pumpEquipmentHint) },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -556,6 +554,7 @@ private fun IrrigationFormContent(
                                 { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
                             },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("irrigation_cost_input")
@@ -586,36 +585,24 @@ private fun IrrigationFormContent(
                             onValueChange = { viewModel.onNotesChange(it) },
                             label = { Text(strings.irrigationNotesLabel) },
                             placeholder = { Text(strings.irrigationNotesHint) },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
             }
 
-            // Submit Button
             item {
-                Button(
-                    onClick = {
-                        viewModel.onSubmitIrrigationRecord(onSavedSuccess = onSuccess)
-                    },
+                PrimaryButton(
+                    text = strings.saveIrrigationButton,
+                    icon = Icons.Default.Check,
                     enabled = !state.isSubmitting,
+                    loading = state.isSubmitting,
+                    onClick = { viewModel.onSubmitIrrigationRecord(onSavedSuccess = onSuccess) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("submit_irrigation_button"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (state.isSubmitting) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                    } else {
-                        Icon(imageVector = Icons.Default.Check, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(strings.saveIrrigationButton, fontWeight = FontWeight.Bold)
-                }
+                        .testTag("submit_irrigation_button")
+                )
             }
         }
     }
@@ -643,62 +630,40 @@ private fun IrrigationListContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 600.dp)
+                .widthIn(max = 640.dp)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(id = R.string.irrigation_summary_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                HeroKpiCard(
+                    title = stringResource(id = R.string.irrigation_summary_title),
+                    subtitle = "${records.size} ${stringResource(id = R.string.irrigation_total_sessions)}",
+                    metrics = listOf(
+                        KrushiHeroMetric(
+                            value = "${records.size}",
+                            label = stringResource(id = R.string.irrigation_total_sessions),
+                            icon = Icons.Default.WaterDrop
+                        ),
+                        KrushiHeroMetric(
+                            value = "${String.format(Locale.getDefault(), "%.1f", state.totalDurationHours)} ${stringResource(id = R.string.irrigation_hours_short)}",
+                            label = stringResource(id = R.string.irrigation_total_duration),
+                            icon = Icons.Default.Schedule
+                        ),
+                        KrushiHeroMetric(
+                            value = currencyFormat.format(state.totalCostPaise / 100.0).substringBefore("."),
+                            label = stringResource(id = R.string.irrigation_total_costs),
+                            icon = Icons.Default.CurrencyRupee
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(stringResource(id = R.string.irrigation_total_sessions), style = MaterialTheme.typography.labelSmall)
-                                Text("${records.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            }
-                            Column {
-                                Text(stringResource(id = R.string.irrigation_total_duration), style = MaterialTheme.typography.labelSmall)
-                                Text(
-                                    "${String.format(Locale.getDefault(), "%.1f", state.totalDurationHours)} ${stringResource(id = R.string.irrigation_hours_short)}",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column {
-                                Text(stringResource(id = R.string.irrigation_total_costs), style = MaterialTheme.typography.labelSmall)
-                                Text(
-                                    currencyFormat.format(state.totalCostPaise / 100.0),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
+                    )
+                )
             }
 
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = stringResource(id = R.string.irrigation_filter_logs),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
 
@@ -715,6 +680,7 @@ private fun IrrigationListContent(
                                 readOnly = true,
                                 label = { Text(stringResource(id = R.string.filter_by_farm)) },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = farmFilterExpanded) },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .menuAnchor()
@@ -756,6 +722,7 @@ private fun IrrigationListContent(
                                     readOnly = true,
                                     label = { Text(stringResource(id = R.string.filter_by_plot)) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = plotFilterExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor()
@@ -800,6 +767,7 @@ private fun IrrigationListContent(
                                     readOnly = true,
                                     label = { Text(stringResource(id = R.string.filter_by_crop)) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropFilterExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor()
@@ -833,16 +801,11 @@ private fun IrrigationListContent(
 
             if (records.isEmpty()) {
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Text(
-                            text = strings.noIrrigationYet,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
+                    EmptyStateCard(
+                        icon = Icons.Default.WaterDrop,
+                        title = strings.noIrrigationYet,
+                        subtitle = stringResource(id = R.string.irrigation_record_subtitle)
+                    )
                 }
             } else {
                 items(records, key = { it.id }) { record ->
@@ -877,12 +840,8 @@ private fun IrrigationCard(
     val plotPrefix = stringResource(id = R.string.irrigation_plot_prefix)
     val cropPrefix = stringResource(id = R.string.irrigation_crop_prefix)
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -900,8 +859,6 @@ private fun IrrigationCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
             val plotCropText = buildString {
                 if (!record.plotName.isNullOrBlank()) append("$plotPrefix ${record.plotName}")
                 if (!record.cropName.isNullOrBlank()) {
@@ -913,11 +870,10 @@ private fun IrrigationCard(
                 Text(
                     text = plotCropText,
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium
                 )
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -927,11 +883,9 @@ private fun IrrigationCard(
                     text = "${stringResource(id = R.string.irrigation_method_prefix)} ${record.methodEnum.labelEn} (${record.waterSourceEnum.labelEn})",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Text(
-                    text = "${record.duration} ${record.durationUnitEnum.labelEn}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.secondary
+                StatusBadge(
+                    label = "${record.duration} ${record.durationUnitEnum.labelEn}",
+                    status = BadgeStatus.INFO
                 )
             }
 
@@ -945,32 +899,26 @@ private fun IrrigationCard(
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (record.isQuantityMeasured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = if (record.isQuantityMeasured) strings.measuredBadge else strings.estimatedBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (record.isQuantityMeasured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    StatusBadge(
+                        label = if (record.isQuantityMeasured) strings.measuredBadge else strings.estimatedBadge,
+                        status = if (record.isQuantityMeasured) BadgeStatus.SUCCESS else BadgeStatus.NEUTRAL
+                    )
                 }
             }
 
             if (record.pumpEquipment.isNotBlank()) {
                 Text(
                     text = "${stringResource(id = R.string.irrigation_equipment_prefix)} ${record.pumpEquipment}",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             if (record.costAmountPaise > 0) {
-                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "${stringResource(id = R.string.irrigation_cost_prefix)} ${currencyFormat.format(record.costAmountPaise / 100.0)}",
@@ -979,22 +927,15 @@ private fun IrrigationCard(
                         color = MaterialTheme.colorScheme.error
                     )
                     if (!record.linkedExpenseId.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = stringResource(id = R.string.irrigation_linked_expense_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        StatusBadge(
+                            label = stringResource(id = R.string.irrigation_linked_expense_badge),
+                            status = BadgeStatus.SUCCESS
+                        )
                     }
                 }
             }
 
             if (record.notes.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "${stringResource(id = R.string.irrigation_notes_prefix)} ${record.notes}",
                     style = MaterialTheme.typography.bodySmall,
@@ -1002,7 +943,6 @@ private fun IrrigationCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

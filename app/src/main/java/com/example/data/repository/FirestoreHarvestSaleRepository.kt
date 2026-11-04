@@ -43,19 +43,20 @@ class FirestoreHarvestSaleRepository(
     // -------------------------------------------------------------
 
     fun observeHarvests(ownerUid: String, farmId: String? = null): Flow<List<Harvest>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
 
+        val path = "users/$ownerUid/harvests"
         val query = firestore.collection("users")
             .document(ownerUid)
             .collection("harvests")
 
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.e(TAG, "Error fetching harvests", error)
+                handleFirestoreError(error, OperationType.LIST, path)
                 trySend(emptyList())
                 return@addSnapshotListener
             }
@@ -72,19 +73,20 @@ class FirestoreHarvestSaleRepository(
     }
 
     fun observeHarvestLots(ownerUid: String, farmId: String? = null): Flow<List<HarvestLot>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
 
+        val path = "users/$ownerUid/harvest_lots"
         val query = firestore.collection("users")
             .document(ownerUid)
             .collection("harvest_lots")
 
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.e(TAG, "Error fetching harvest lots", error)
+                handleFirestoreError(error, OperationType.LIST, path)
                 trySend(emptyList())
                 return@addSnapshotListener
             }
@@ -202,19 +204,20 @@ class FirestoreHarvestSaleRepository(
     // -------------------------------------------------------------
 
     fun observeBuyers(ownerUid: String): Flow<List<Buyer>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
 
+        val path = "users/$ownerUid/buyers"
         val query = firestore.collection("users")
             .document(ownerUid)
             .collection("buyers")
 
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.e(TAG, "Error fetching buyers", error)
+                handleFirestoreError(error, OperationType.LIST, path)
                 trySend(emptyList())
                 return@addSnapshotListener
             }
@@ -260,19 +263,20 @@ class FirestoreHarvestSaleRepository(
     // -------------------------------------------------------------
 
     fun observeSales(ownerUid: String, farmId: String? = null): Flow<List<Sale>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
 
+        val path = "users/$ownerUid/sales"
         val query = firestore.collection("users")
             .document(ownerUid)
             .collection("sales")
 
         val registration = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                Log.e(TAG, "Error fetching sales", error)
+                handleFirestoreError(error, OperationType.LIST, path)
                 trySend(emptyList())
                 return@addSnapshotListener
             }

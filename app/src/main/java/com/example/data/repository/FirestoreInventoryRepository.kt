@@ -48,7 +48,7 @@ class FirestoreInventoryRepository(
     // -------------------------------------------------------------
 
     fun observeInventoryItems(ownerUid: String): Flow<List<InventoryItem>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -75,7 +75,7 @@ class FirestoreInventoryRepository(
     }
 
     fun observeInventoryTransactions(ownerUid: String): Flow<List<InventoryTransaction>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -102,7 +102,7 @@ class FirestoreInventoryRepository(
     }
 
     fun observeCropCostAllocations(ownerUid: String): Flow<List<CropCostAllocation>> = callbackFlow {
-        if (ownerUid.isBlank()) {
+        if (!isAuthenticatedForUser(ownerUid)) {
             trySend(emptyList())
             close()
             return@callbackFlow

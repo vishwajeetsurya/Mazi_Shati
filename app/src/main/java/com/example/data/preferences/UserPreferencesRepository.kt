@@ -63,10 +63,10 @@ class UserPreferencesRepository(
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
 
     /**
-     * Resolves the active user's UID reliably across Firebase Auth, cached profile state,
-     * and phone-based fallback so CRUD operations in ViewModels never fail with a blank UID.
+     * Returns the Firebase Auth UID only when a real Firebase Auth session is active,
+     * or empty string when unauthenticated so Firestore listeners never attach to fallback UIDs.
      */
-    fun resolveEffectiveUid(): String {
+    fun resolveAuthenticatedUid(): String {
         val firebaseUid = try {
             FirebaseAuth.getInstance().currentUser?.uid
         } catch (_: Exception) {
@@ -79,6 +79,16 @@ class UserPreferencesRepository(
             }
             return firebaseUid
         }
+        return ""
+    }
+
+    /**
+     * Resolves the active user's UID reliably across Firebase Auth, cached profile state,
+     * and phone-based fallback so local model creation never fails with a blank UID.
+     */
+    fun resolveEffectiveUid(): String {
+        val firebaseUid = resolveAuthenticatedUid()
+        if (firebaseUid.isNotBlank()) return firebaseUid
         val stateUid = _userProfile.value.uid
         if (stateUid.isNotBlank()) return stateUid
         val savedUid = prefs.getString(KEY_UID, null)

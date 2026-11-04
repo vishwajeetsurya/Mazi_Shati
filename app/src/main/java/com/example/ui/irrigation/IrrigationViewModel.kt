@@ -119,6 +119,9 @@ class IrrigationViewModel(application: Application) : AndroidViewModel(applicati
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         if (firebaseAuth.currentUser != null) {
             loadData()
+        } else {
+            dataJob?.cancel()
+            _uiState.update { it.copy(isLoading = false) }
         }
     }
 
@@ -126,13 +129,17 @@ class IrrigationViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             userPrefsRepo.userProfile.collect { profile ->
                 _uiState.update { it.copy(language = profile.language) }
-                loadData()
+                if (userPrefsRepo.resolveAuthenticatedUid().isNotBlank()) {
+                    loadData()
+                }
             }
         }
         try {
             auth.addAuthStateListener(authStateListener)
         } catch (_: Exception) {}
-        loadData()
+        if (userPrefsRepo.resolveAuthenticatedUid().isNotBlank()) {
+            loadData()
+        }
     }
 
     override fun onCleared() {
@@ -159,8 +166,12 @@ class IrrigationViewModel(application: Application) : AndroidViewModel(applicati
     private var dataJob: Job? = null
 
     fun loadData() {
-        val uid = currentUid
-        if (uid.isBlank()) return
+        val uid = userPrefsRepo.resolveAuthenticatedUid()
+        if (uid.isBlank()) {
+            dataJob?.cancel()
+            _uiState.update { it.copy(isLoading = false) }
+            return
+        }
 
         _uiState.update { it.copy(isLoading = true) }
         dataJob?.cancel()

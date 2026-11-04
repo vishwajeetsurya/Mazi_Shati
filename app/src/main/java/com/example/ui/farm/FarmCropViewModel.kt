@@ -170,10 +170,10 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
 
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
-        _isCloudAuthenticated.value = true
+        _isCloudAuthenticated.value = user != null
         if (user != null) {
-            val uid = userPrefsRepo.resolveEffectiveUid()
-            if (activeUserId != uid) {
+            val uid = userPrefsRepo.resolveAuthenticatedUid()
+            if (uid.isNotBlank() && activeUserId != uid) {
                 activeUserId = uid
                 startObserving(uid)
             }
@@ -186,17 +186,20 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             userPrefsRepo.userProfile.collect {
-                val uid = userPrefsRepo.resolveEffectiveUid()
+                val uid = userPrefsRepo.resolveAuthenticatedUid()
                 if (uid.isNotBlank() && activeUserId != uid) {
                     activeUserId = uid
                     startObserving(uid)
+                } else if (uid.isBlank() && activeUserId != null) {
+                    activeUserId = null
+                    stopObserving()
                 }
             }
         }
         try {
-            _isCloudAuthenticated.value = true
             auth.addAuthStateListener(authStateListener)
-            val uid = userPrefsRepo.resolveEffectiveUid()
+            val uid = userPrefsRepo.resolveAuthenticatedUid()
+            _isCloudAuthenticated.value = uid.isNotBlank()
             if (uid.isNotBlank() && activeUserId != uid) {
                 activeUserId = uid
                 startObserving(uid)

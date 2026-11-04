@@ -29,6 +29,16 @@ sealed class SyncState {
     data class Error(val error: String) : SyncState()
 }
 
+data class DashboardActivityItem(
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val categoryCode: String = "",
+    val amountRupees: Double = 0.0,
+    val isIncome: Boolean = false,
+    val dateMillis: Long = 0L
+)
+
 data class DashboardSummaryUiState(
     val totalIncome: Double = 0.0,
     val totalExpense: Double = 0.0,
@@ -36,7 +46,8 @@ data class DashboardSummaryUiState(
     val farmsCount: Int = 0,
     val activeCropsCount: Int = 0,
     val workersCount: Int = 0,
-    val syncState: SyncState = SyncState.Idle
+    val syncState: SyncState = SyncState.Idle,
+    val recentActivities: List<DashboardActivityItem> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,12 +67,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val harvestSaleRepo = FirestoreHarvestSaleRepository.create(application)
     private val labourRepo = FirestoreLabourRepository.create(application)
 
-    private val _uidFlow = MutableStateFlow<String>(userPrefsRepo.resolveEffectiveUid())
+    private val _uidFlow = MutableStateFlow<String>(userPrefsRepo.resolveAuthenticatedUid())
     private val _syncState = MutableStateFlow<SyncState>(SyncState.Idle)
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
 
     private val authStateListener = FirebaseAuth.AuthStateListener { _ ->
-        _uidFlow.value = userPrefsRepo.resolveEffectiveUid()
+        _uidFlow.value = userPrefsRepo.resolveAuthenticatedUid()
     }
 
     init {
@@ -72,7 +83,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             userPrefsRepo.userProfile.collect {
-                _uidFlow.value = userPrefsRepo.resolveEffectiveUid()
+                _uidFlow.value = userPrefsRepo.resolveAuthenticatedUid()
             }
         }
     }
@@ -104,6 +115,40 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 val totalIncomeRupees = activeSales.sumOf { it.totalAmountRupees }
                 val totalExpenseRupees = activeExpenses.sumOf { it.amountRupees }
 
+                val expenseActivities = activeExpenses.map { exp ->
+                    DashboardActivityItem(
+                        id = "exp_${exp.id}",
+                        title = exp.description.ifBlank { exp.categoryEnum.labelEn },
+                        subtitle = listOfNotNull(
+                            exp.farmName.takeIf { it.isNotBlank() },
+                            exp.categoryEnum.labelEn
+                        ).joinToString(" • "),
+                        categoryCode = exp.category,
+                        amountRupees = exp.amountRupees,
+                        isIncome = false,
+                        dateMillis = exp.expenseDateMillis
+                    )
+                }
+
+                val saleActivities = activeSales.map { sale ->
+                    DashboardActivityItem(
+                        id = "sale_${sale.id}",
+                        title = sale.cropName.ifBlank { "Crop Sale" },
+                        subtitle = listOfNotNull(
+                            sale.farmName.takeIf { it.isNotBlank() },
+                            sale.buyerName.takeIf { it.isNotBlank() }
+                        ).joinToString(" • "),
+                        categoryCode = "SALE",
+                        amountRupees = sale.totalAmountRupees,
+                        isIncome = true,
+                        dateMillis = sale.saleDateMillis
+                    )
+                }
+
+                val mergedRecent = (expenseActivities + saleActivities)
+                    .sortedByDescending { it.dateMillis }
+                    .take(5)
+
                 DashboardSummaryUiState(
                     totalIncome = totalIncomeRupees,
                     totalExpense = totalExpenseRupees,
@@ -111,7 +156,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     farmsCount = activeFarms.size,
                     activeCropsCount = activeCrops.size,
                     workersCount = activeWorkers.size,
-                    syncState = _syncState.value
+                    syncState = _syncState.value,
+                    recentActivities = mergedRecent
                 )
             }
         }

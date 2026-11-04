@@ -34,22 +34,32 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
-fun handleFirestoreError(exception: Exception, operationType: OperationType, path: String?): String {
-    val auth = FirebaseAuth.getInstance()
-    val currentUser = auth.currentUser
+fun isAuthenticatedForUser(userId: String): Boolean {
+    if (userId.isBlank()) return false
+    val currentUid = try {
+        FirebaseAuth.getInstance().currentUser?.uid
+    } catch (_: Exception) {
+        null
+    }
+    return !currentUid.isNullOrBlank() && currentUid == userId
+}
 
-    val providerInfoList = currentUser?.providerData?.map { provider ->
+fun handleFirestoreError(exception: Exception, operationType: OperationType, path: String?): String {
+    val auth = try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
+    val currentUser = auth?.currentUser ?: return ""
+
+    val providerInfoList = currentUser.providerData.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
             put("email", provider.email)
         }
-    } ?: emptyList()
+    }
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
+        put("userId", currentUser.uid)
+        put("email", currentUser.email)
+        put("emailVerified", currentUser.isEmailVerified)
+        put("tenantId", currentUser.tenantId)
         put("providerInfo", JSONArray(providerInfoList))
     }
 
@@ -93,7 +103,7 @@ class FirestoreFarmRepository(
     // ---------------------------------------------------------
 
     fun observeFarms(userId: String): Flow<List<Farm>> = callbackFlow {
-        if (userId.isBlank()) {
+        if (!isAuthenticatedForUser(userId)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -120,7 +130,7 @@ class FirestoreFarmRepository(
     }
 
     fun observeAllFarmsIncludingArchived(userId: String): Flow<List<Farm>> = callbackFlow {
-        if (userId.isBlank()) {
+        if (!isAuthenticatedForUser(userId)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -147,7 +157,7 @@ class FirestoreFarmRepository(
     }
 
     fun getFarm(userId: String, farmId: String): Flow<Farm?> = callbackFlow {
-        if (userId.isBlank() || farmId.isBlank()) {
+        if (!isAuthenticatedForUser(userId) || farmId.isBlank()) {
             trySend(null)
             close()
             return@callbackFlow
@@ -249,7 +259,7 @@ class FirestoreFarmRepository(
     // ---------------------------------------------------------
 
     fun observePlots(userId: String, farmId: String): Flow<List<Plot>> = callbackFlow {
-        if (userId.isBlank() || farmId.isBlank()) {
+        if (!isAuthenticatedForUser(userId) || farmId.isBlank()) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -405,7 +415,7 @@ class FirestoreFarmRepository(
     // ---------------------------------------------------------
 
     fun observeSessions(userId: String, farmId: String? = null): Flow<List<FarmSession>> = callbackFlow {
-        if (userId.isBlank()) {
+        if (!isAuthenticatedForUser(userId)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -433,7 +443,7 @@ class FirestoreFarmRepository(
     }
 
     fun observeSessionCrops(userId: String, sessionId: String): Flow<List<SessionCrop>> = callbackFlow {
-        if (userId.isBlank() || sessionId.isBlank()) {
+        if (!isAuthenticatedForUser(userId) || sessionId.isBlank()) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -460,7 +470,7 @@ class FirestoreFarmRepository(
     }
 
     suspend fun getSessionCropsOnce(userId: String, sessionId: String): List<SessionCrop> {
-        if (userId.isBlank() || sessionId.isBlank()) return emptyList()
+        if (!isAuthenticatedForUser(userId) || sessionId.isBlank()) return emptyList()
         val snap = firestore.collection("users")
             .document(userId)
             .collection("sessionCrops")
@@ -474,7 +484,7 @@ class FirestoreFarmRepository(
     }
 
     fun observeAllSessionCrops(userId: String): Flow<List<SessionCrop>> = callbackFlow {
-        if (userId.isBlank()) {
+        if (!isAuthenticatedForUser(userId)) {
             trySend(emptyList())
             close()
             return@callbackFlow

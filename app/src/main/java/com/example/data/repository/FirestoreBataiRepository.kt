@@ -48,7 +48,7 @@ class FirestoreBataiRepository(
     // -------------------------------------------------------------
 
     fun observePartners(ownerId: String): Flow<List<Partner>> = callbackFlow {
-        if (ownerId.isBlank()) {
+        if (!isAuthenticatedForUser(ownerId)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -75,7 +75,7 @@ class FirestoreBataiRepository(
     }
 
     fun getPartner(ownerId: String, partnerId: String): Flow<Partner?> = callbackFlow {
-        if (ownerId.isBlank() || partnerId.isBlank()) {
+        if (!isAuthenticatedForUser(ownerId) || partnerId.isBlank()) {
             trySend(null)
             close()
             return@callbackFlow
@@ -181,7 +181,7 @@ class FirestoreBataiRepository(
     // -------------------------------------------------------------
 
     fun observeAssignments(ownerId: String, farmId: String? = null): Flow<List<PartnerAssignment>> = callbackFlow {
-        if (ownerId.isBlank()) {
+        if (!isAuthenticatedForUser(ownerId)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -209,7 +209,7 @@ class FirestoreBataiRepository(
     }
 
     fun observeAgreements(ownerId: String, farmId: String? = null): Flow<List<BataiAgreement>> = callbackFlow {
-        if (ownerId.isBlank()) {
+        if (!isAuthenticatedForUser(ownerId)) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -237,7 +237,7 @@ class FirestoreBataiRepository(
     }
 
     fun getAgreement(ownerId: String, agreementId: String): Flow<BataiAgreement?> = callbackFlow {
-        if (ownerId.isBlank() || agreementId.isBlank()) {
+        if (!isAuthenticatedForUser(ownerId) || agreementId.isBlank()) {
             trySend(null)
             close()
             return@callbackFlow
