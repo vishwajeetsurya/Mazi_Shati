@@ -27,28 +27,29 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Set up Java 17 (required by AGP 8.x/9.x and Kotlin 2.x)
+      # 2. Set up Java 17 (Required by AGP 9.x & Kotlin 2.x)
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      # 3. Cache Gradle wrapper, dependencies, and build caches
+      # 3. Setup Gradle (Caches wrapper & dependencies)
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
-      # 4. Set up Android SDK & accept licenses
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # 4. Accept Android SDK licenses (Uses pre-installed Android SDK on ubuntu-latest)
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       # 5. Grant execute permission for gradlew
       - name: Make Gradle Wrapper Executable
         run: chmod +x ./gradlew
 
-      # 6. Ensure .env file exists for Secrets Gradle Plugin
+      # 6. Ensure .env exists for the Secrets Gradle Plugin
       - name: Prepare Secrets Configuration
         run: |
           if [ ! -f .env ]; then
@@ -59,7 +60,7 @@ jobs:
             fi
           fi
 
-      # 7. Run Unit Tests (JUnit & Robolectric test suites)
+      # 7. Run Unit Tests (JUnit & Robolectric suites)
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
@@ -72,7 +73,7 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest/
           retention-days: 7
 
-      # 9. Assemble Debug APK
+      # 9. Build Debug APK
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -84,4 +85,3 @@ jobs:
           name: SmartKrushi-app-debug
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
-          
