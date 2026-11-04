@@ -1,0 +1,87 @@
+name: Smart Krushi CI / Build & Test
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Run Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # 1. Check out repository code
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. Set up Java 17 (required by AGP 8.x/9.x and Kotlin 2.x)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # 3. Cache Gradle wrapper, dependencies, and build caches
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+      # 4. Set up Android SDK & accept licenses
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 5. Grant execute permission for gradlew
+      - name: Make Gradle Wrapper Executable
+        run: chmod +x ./gradlew
+
+      # 6. Ensure .env file exists for Secrets Gradle Plugin
+      - name: Prepare Secrets Configuration
+        run: |
+          if [ ! -f .env ]; then
+            if [ -f .env.example ]; then
+              cp .env.example .env
+            else
+              touch .env
+            fi
+          fi
+
+      # 7. Run Unit Tests (JUnit & Robolectric test suites)
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      # 8. Upload Unit Test Report
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
+
+      # 9. Assemble Debug APK
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      # 10. Archive and Upload Debug APK artifact
+      - name: Upload Debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartKrushi-app-debug
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          
