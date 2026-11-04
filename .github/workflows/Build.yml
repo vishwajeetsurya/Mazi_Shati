@@ -27,29 +27,29 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Set up Java 17 (Required by AGP 9.x & Kotlin 2.x)
+      # 2. Set up Java 17
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      # 3. Setup Gradle (Caches wrapper & dependencies)
+      # 3. Setup Gradle caching
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
-      # 4. Accept Android SDK licenses (Uses pre-installed Android SDK on ubuntu-latest)
+      # 4. Accept Android SDK Licenses
       - name: Accept Android SDK Licenses
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
-      # 5. Grant execute permission for gradlew
+      # 5. Make Gradle Wrapper Executable
       - name: Make Gradle Wrapper Executable
         run: chmod +x ./gradlew
 
-      # 6. Ensure .env exists for the Secrets Gradle Plugin
+      # 6. Ensure .env exists for Secrets Gradle Plugin
       - name: Prepare Secrets Configuration
         run: |
           if [ ! -f .env ]; then
@@ -60,11 +60,54 @@ jobs:
             fi
           fi
 
-      # 7. Run Unit Tests (JUnit & Robolectric suites)
+      # 7. Ensure google-services.json exists (generates default_web_client_id)
+      - name: Prepare google-services.json
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            echo "Creating mock google-services.json for CI..."
+            cat << 'EOF' > app/google-services.json
+            {
+              "project_info": {
+                "project_number": "123456789012",
+                "project_id": "krishimitra-farm-app",
+                "storage_bucket": "krishimitra-farm-app.appspot.com"
+              },
+              "client": [
+                {
+                  "client_info": {
+                    "mobilesdk_app_id": "1:123456789012:android:abcdef1234567890",
+                    "android_client_info": {
+                      "package_name": "com.aistudio.krishimitra.farmapp"
+                    }
+                  },
+                  "oauth_client": [
+                    {
+                      "client_id": "dummy-web-client-id.apps.googleusercontent.com",
+                      "client_type": 3
+                    }
+                  ],
+                  "api_key": [
+                    {
+                      "current_key": "AIzaSyDummyKeyForLocalInitialization000"
+                    }
+                  ],
+                  "services": {
+                    "appinvite_service": {
+                      "other_platform_oauth_client": []
+                    }
+                  }
+                }
+              ],
+              "configuration_version": "1"
+            }
+          EOF
+          fi
+
+      # 8. Run Unit Tests
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      # 8. Upload Unit Test Report
+      # 9. Upload Test Report
       - name: Upload Test Report
         if: always()
         uses: actions/upload-artifact@v4
@@ -73,11 +116,11 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest/
           retention-days: 7
 
-      # 9. Build Debug APK
+      # 10. Build Debug APK
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      # 10. Archive and Upload Debug APK artifact
+      # 11. Archive and Upload Debug APK artifact
       - name: Upload Debug APK
         if: success()
         uses: actions/upload-artifact@v4
