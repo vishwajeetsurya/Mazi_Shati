@@ -3,166 +3,175 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // ============================================================================
-// Material 3 Tonal Card & Bento Grid Design System — Color Tokens
+// Deep Emerald Fintech Dark Design System — Color Tokens
 // ============================================================================
 
-// Primary Brand Greens (Krushi 50..900) — Deep Agriculture Green & Soft Sage
-val Krushi50 = Color(0xFFF1F8E9)
-val Krushi100 = Color(0xFFDCEDC8) // Soft sage green container
-val Krushi200 = Color(0xFFC5E1A5)
-val Krushi500 = Color(0xFF4CAF50)
-val Krushi600 = Color(0xFF388E3C)
-val Krushi700 = Color(0xFF2E7D32) // Primary brand deep agriculture green
-val Krushi800 = Color(0xFF1B5E20)
-val Krushi900 = Color(0xFF0D3B10)
+val EmeraldBackground = Color(0xFF071917)      // Deep Forest / Emerald Black
+val EmeraldSurface = Color(0xFF0E2926)         // Elevated Card & BottomBar Surface
+val EmeraldContainer = Color(0xFF153834)       // Icon Badge & Secondary Container
+val EmeraldMintAccent = Color(0xFF2CE6B8)      // Primary Accent / Active State / Progress Fill
+val EmeraldSecondaryAccent = Color(0xFF1AA382) // Secondary Accent
+val EmeraldPrimaryText = Color(0xFFF2FBF9)     // Primary Text / Hero Numbers
+val EmeraldSecondaryText = Color(0xFF88ABA4)   // Secondary Text / Labels / Subtitles
+val EmeraldOutline = Color(0xFF1D4742)         // 1dp Card Outline / Divider Stroke
+val EmeraldTrackDark = Color(0xFF061412)       // Progress Bar Track
+val EmeraldOnMint = Color(0xFF00382B)          // High-contrast dark ink on #2CE6B8 buttons
 
-// Light Mode Surfaces & Typography
-val StoneBackgroundLight = Color(0xFFF8FBF6)      // Main background "#F8FBF6"
-val StoneSurfaceLight = Color(0xFFFFFFFF)         // Card background "#FFFFFF"
-val StoneSurfaceVariantLight = Color(0xFFF5F5F4)  // Secondary surface: Warm off-white
-val StoneBorderLight = Color(0xFFE7E5E4)          // Subtle 1dp outline
-val StoneTextPrimaryLight = Color(0xFF1C1917)     // Main text: Dark charcoal
-val StoneTextSecondaryLight = Color(0xFF78716C)   // Secondary text: Muted stone grey
+// Semantic Status Colors (Deep Emerald Dark-calibrated)
+val StatusSuccessBgDark = Color(0xFF153834)
+val StatusSuccessTextDark = Color(0xFF2CE6B8)
+val StatusSuccessBorderDark = Color(0xFF1D4742)
 
-// Dark Mode Surfaces & Typography (Stone-950 inspired)
-val StoneBackgroundDark = Color(0xFF0C0A09)       // Main background "#0C0A09"
-val StoneSurfaceDark = Color(0xFF1C1917)          // Cards: Dark tonal surfaces
-val StoneSurfaceVariantDark = Color(0xFF292524)   // Secondary surfaces: Slightly elevated dark stone
-val StoneBorderDark = Color(0xFF44403C)           // Subtle dark outlines
-val StoneTextPrimaryDark = Color(0xFFF5F5F4)      // High-contrast white
-val StoneTextSecondaryDark = Color(0xFFA8A29E)    // High-contrast muted grey
-
-// Semantic Status Colors (Light Mode)
-val StatusSuccessBgLight = Color(0xFFDCFCE7)
-val StatusSuccessTextLight = Color(0xFF166534)
-val StatusSuccessBorderLight = Color(0xFFBBF7D0)
-
-val StatusWarningBgLight = Color(0xFFFEF3C7)
-val StatusWarningTextLight = Color(0xFF92400E)
-val StatusWarningBorderLight = Color(0xFFFDE68A)
-
-val StatusErrorBgLight = Color(0xFFFEE2E2)
-val StatusErrorTextLight = Color(0xFF991B1B)
-val StatusErrorBorderLight = Color(0xFFFECACA)
-
-val StatusInfoBgLight = Color(0xFFE0F2FE)
-val StatusInfoTextLight = Color(0xFF075985)
-val StatusInfoBorderLight = Color(0xFFBAE6FD)
-
-// Semantic Status Colors (Dark Mode)
-val StatusSuccessBgDark = Color(0xFF052E16)
-val StatusSuccessTextDark = Color(0xFF86EFAC)
-val StatusSuccessBorderDark = Color(0xFF14532D)
-
-val StatusWarningBgDark = Color(0xFF451A03)
+val StatusWarningBgDark = Color(0xFF332611)
 val StatusWarningTextDark = Color(0xFFFCD34D)
-val StatusWarningBorderDark = Color(0xFF78350F)
+val StatusWarningBorderDark = Color(0xFF5C431B)
 
-val StatusErrorBgDark = Color(0xFF450A0A)
-val StatusErrorTextDark = Color(0xFFFCA5A5)
-val StatusErrorBorderDark = Color(0xFF7F1D1D)
+val StatusErrorBgDark = Color(0xFF381619)
+val StatusErrorTextDark = Color(0xFFFF8A8A)
+val StatusErrorBorderDark = Color(0xFF6B262B)
 
-val StatusInfoBgDark = Color(0xFF082F49)
-val StatusInfoTextDark = Color(0xFF7DD3FC)
-val StatusInfoBorderDark = Color(0xFF0C4A6E)
+val StatusInfoBgDark = Color(0xFF0E303D)
+val StatusInfoTextDark = Color(0xFF67E8F9)
+val StatusInfoBorderDark = Color(0xFF1A4F63)
 
-// Soft Pastel Bento Icon Containers & Tints (Light Mode)
-val PastelAmberBgLight = Color(0xFFFEF3C7)
-val PastelAmberIconLight = Color(0xFFB45309)
+// Light status aliases mapped to dark emerald semantic tokens so dark theme stays cohesive globally
+val StatusSuccessBgLight = StatusSuccessBgDark
+val StatusSuccessTextLight = StatusSuccessTextDark
+val StatusSuccessBorderLight = StatusSuccessBorderDark
 
-val PastelEmeraldBgLight = Color(0xFFD1FAE5)
-val PastelEmeraldIconLight = Color(0xFF047857)
+val StatusWarningBgLight = StatusWarningBgDark
+val StatusWarningTextLight = StatusWarningTextDark
+val StatusWarningBorderLight = StatusWarningBorderDark
 
-val PastelSkyBgLight = Color(0xFFE0F2FE)
-val PastelSkyIconLight = Color(0xFF0369A1)
+val StatusErrorBgLight = StatusErrorBgDark
+val StatusErrorTextLight = StatusErrorTextDark
+val StatusErrorBorderLight = StatusErrorBorderDark
 
-val PastelPurpleBgLight = Color(0xFFF3E8FF)
-val PastelPurpleIconLight = Color(0xFF7E22CE)
+val StatusInfoBgLight = StatusInfoBgDark
+val StatusInfoTextLight = StatusInfoTextDark
+val StatusInfoBorderLight = StatusInfoBorderDark
 
-val PastelOrangeBgLight = Color(0xFFFFEDD5)
-val PastelOrangeIconLight = Color(0xFFC2410C)
+// Bento / Module Tonal Icon Containers (Dark Emerald Calibrated)
+val PastelAmberBgDark = Color(0xFF2E2414)
+val PastelAmberIconDark = Color(0xFFFBBF24)
 
-val PastelRoseBgLight = Color(0xFFFFE4E6)
-val PastelRoseIconLight = Color(0xFFBE123C)
+val PastelEmeraldBgDark = EmeraldContainer
+val PastelEmeraldIconDark = EmeraldMintAccent
 
-val PastelTealBgLight = Color(0xFFCCFBF1)
-val PastelTealIconLight = Color(0xFF0F766E)
+val PastelSkyBgDark = Color(0xFF103038)
+val PastelSkyIconDark = Color(0xFF5EEAD4)
 
-val PastelIndigoBgLight = Color(0xFFE0E7FF)
-val PastelIndigoIconLight = Color(0xFF4338CA)
+val PastelPurpleBgDark = Color(0xFF251E38)
+val PastelPurpleIconDark = Color(0xFFC4B5FD)
 
-// Soft Pastel Bento Icon Containers & Tints (Dark Mode)
-val PastelAmberBgDark = Color(0xFF451A03)
-val PastelAmberIconDark = Color(0xFFFCD34D)
-
-val PastelEmeraldBgDark = Color(0xFF064E3B)
-val PastelEmeraldIconDark = Color(0xFF6EE7B7)
-
-val PastelSkyBgDark = Color(0xFF082F49)
-val PastelSkyIconDark = Color(0xFF7DD3FC)
-
-val PastelPurpleBgDark = Color(0xFF3B0764)
-val PastelPurpleIconDark = Color(0xFFD8B4FE)
-
-val PastelOrangeBgDark = Color(0xFF431407)
+val PastelOrangeBgDark = Color(0xFF302016)
 val PastelOrangeIconDark = Color(0xFFFDBA74)
 
-val PastelRoseBgDark = Color(0xFF4C0519)
+val PastelRoseBgDark = Color(0xFF361920)
 val PastelRoseIconDark = Color(0xFFFDA4AF)
 
-val PastelTealBgDark = Color(0xFF134E4A)
-val PastelTealIconDark = Color(0xFF5EEAD4)
+val PastelTealBgDark = EmeraldContainer
+val PastelTealIconDark = EmeraldMintAccent
 
-val PastelIndigoBgDark = Color(0xFF1E1B4B)
-val PastelIndigoIconDark = Color(0xFFA5B4FC)
+val PastelIndigoBgDark = Color(0xFF18293A)
+val PastelIndigoIconDark = Color(0xFF93C5FD)
 
-// Legacy aliases preserved for backward compatibility across screens
-val FarmGreenPrimaryLight = Krushi700
-val FarmGreenOnPrimaryLight = Color(0xFFFFFFFF)
-val FarmGreenContainerLight = Krushi100
-val FarmGreenOnContainerLight = Krushi900
+// Mapped Light Pastel Aliases (ensuring no bright pastel white/cream boxes appear in dark theme)
+val PastelAmberBgLight = PastelAmberBgDark
+val PastelAmberIconLight = PastelAmberIconDark
 
-val FarmEarthBrownLight = Color(0xFF8D5B4C)
-val FarmEarthBrownOnLight = Color(0xFFFFFFFF)
-val FarmEarthBrownContainerLight = Color(0xFFF5EBE0)
-val FarmEarthBrownOnContainerLight = Color(0xFF381E15)
+val PastelEmeraldBgLight = PastelEmeraldBgDark
+val PastelEmeraldIconLight = PastelEmeraldIconDark
 
-val FarmGoldAccentLight = Color(0xFFD97706)
-val FarmGoldContainerLight = PastelAmberBgLight
-val FarmGoldOnContainerLight = PastelAmberIconLight
+val PastelSkyBgLight = PastelSkyBgDark
+val PastelSkyIconLight = PastelSkyIconDark
 
-val FarmBackgroundLight = StoneBackgroundLight
-val FarmOnBackgroundLight = StoneTextPrimaryLight
-val FarmSurfaceLight = StoneSurfaceLight
-val FarmOnSurfaceLight = StoneTextPrimaryLight
-val FarmSurfaceVariantLight = StoneSurfaceVariantLight
-val FarmOnSurfaceVariantLight = StoneTextSecondaryLight
-val FarmOutlineLight = StoneBorderLight
+val PastelPurpleBgLight = PastelPurpleBgDark
+val PastelPurpleIconLight = PastelPurpleIconDark
 
-val FarmGreenPrimaryDark = Color(0xFF81C784)
-val FarmGreenOnPrimaryDark = Krushi900
-val FarmGreenContainerDark = Krushi800
-val FarmGreenOnContainerDark = Krushi100
+val PastelOrangeBgLight = PastelOrangeBgDark
+val PastelOrangeIconLight = PastelOrangeIconDark
 
-val FarmEarthBrownDark = Color(0xFFDDB892)
-val FarmEarthBrownOnDark = Color(0xFF3F2117)
-val FarmEarthBrownContainerDark = Color(0xFF5D392C)
-val FarmEarthBrownOnContainerDark = Color(0xFFF5EBE0)
+val PastelRoseBgLight = PastelRoseBgDark
+val PastelRoseIconLight = PastelRoseIconDark
 
-val FarmGoldAccentDark = Color(0xFFFBBF24)
+val PastelTealBgLight = PastelTealBgDark
+val PastelTealIconLight = PastelTealIconDark
+
+val PastelIndigoBgLight = PastelIndigoBgDark
+val PastelIndigoIconLight = PastelIndigoIconDark
+
+// Legacy Krushi palette aliases mapped to Deep Emerald Fintech Dark tokens for seamless compatibility
+val Krushi50 = EmeraldPrimaryText
+val Krushi100 = EmeraldMintAccent
+val Krushi200 = Color(0xFF6FF0D0)
+val Krushi500 = EmeraldMintAccent
+val Krushi600 = EmeraldSecondaryAccent
+val Krushi700 = EmeraldMintAccent
+val Krushi800 = EmeraldContainer
+val Krushi900 = EmeraldBackground
+
+// Legacy Surfaces
+val StoneBackgroundLight = EmeraldBackground
+val StoneSurfaceLight = EmeraldSurface
+val StoneSurfaceVariantLight = EmeraldContainer
+val StoneBorderLight = EmeraldOutline
+val StoneTextPrimaryLight = EmeraldPrimaryText
+val StoneTextSecondaryLight = EmeraldSecondaryText
+
+val StoneBackgroundDark = EmeraldBackground
+val StoneSurfaceDark = EmeraldSurface
+val StoneSurfaceVariantDark = EmeraldContainer
+val StoneBorderDark = EmeraldOutline
+val StoneTextPrimaryDark = EmeraldPrimaryText
+val StoneTextSecondaryDark = EmeraldSecondaryText
+
+val FarmGreenPrimaryLight = EmeraldMintAccent
+val FarmGreenOnPrimaryLight = EmeraldOnMint
+val FarmGreenContainerLight = EmeraldContainer
+val FarmGreenOnContainerLight = EmeraldMintAccent
+
+val FarmEarthBrownLight = EmeraldSecondaryAccent
+val FarmEarthBrownOnLight = EmeraldOnMint
+val FarmEarthBrownContainerLight = EmeraldContainer
+val FarmEarthBrownOnContainerLight = EmeraldPrimaryText
+
+val FarmGoldAccentLight = PastelAmberIconDark
+val FarmGoldContainerLight = PastelAmberBgDark
+val FarmGoldOnContainerLight = PastelAmberIconDark
+
+val FarmBackgroundLight = EmeraldBackground
+val FarmOnBackgroundLight = EmeraldPrimaryText
+val FarmSurfaceLight = EmeraldSurface
+val FarmOnSurfaceLight = EmeraldPrimaryText
+val FarmSurfaceVariantLight = EmeraldContainer
+val FarmOnSurfaceVariantLight = EmeraldSecondaryText
+val FarmOutlineLight = EmeraldOutline
+
+val FarmGreenPrimaryDark = EmeraldMintAccent
+val FarmGreenOnPrimaryDark = EmeraldOnMint
+val FarmGreenContainerDark = EmeraldContainer
+val FarmGreenOnContainerDark = EmeraldMintAccent
+
+val FarmEarthBrownDark = EmeraldSecondaryAccent
+val FarmEarthBrownOnDark = EmeraldOnMint
+val FarmEarthBrownContainerDark = EmeraldContainer
+val FarmEarthBrownOnContainerDark = EmeraldPrimaryText
+
+val FarmGoldAccentDark = PastelAmberIconDark
 val FarmGoldContainerDark = PastelAmberBgDark
 val FarmGoldOnContainerDark = PastelAmberIconDark
 
-val FarmBackgroundDark = StoneBackgroundDark
-val FarmOnBackgroundDark = StoneTextPrimaryDark
-val FarmSurfaceDark = StoneSurfaceDark
-val FarmOnSurfaceDark = StoneTextPrimaryDark
-val FarmSurfaceVariantDark = StoneSurfaceVariantDark
-val FarmOnSurfaceVariantDark = StoneTextSecondaryDark
-val FarmOutlineDark = StoneBorderDark
+val FarmBackgroundDark = EmeraldBackground
+val FarmOnBackgroundDark = EmeraldPrimaryText
+val FarmSurfaceDark = EmeraldSurface
+val FarmOnSurfaceDark = EmeraldPrimaryText
+val FarmSurfaceVariantDark = EmeraldContainer
+val FarmOnSurfaceVariantDark = EmeraldSecondaryText
+val FarmOutlineDark = EmeraldOutline
 
 // Utility Functional Colors
-val FarmSuccessGreen = Krushi700
-val FarmErrorRed = Color(0xFFDC2626)
-val FarmAlertAmber = Color(0xFFD97706)
-val FarmInfoBlue = Color(0xFF0284C7)
+val FarmSuccessGreen = EmeraldMintAccent
+val FarmErrorRed = StatusErrorTextDark
+val FarmAlertAmber = PastelAmberIconDark
+val FarmInfoBlue = StatusInfoTextDark

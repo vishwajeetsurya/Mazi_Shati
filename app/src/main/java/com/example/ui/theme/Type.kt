@@ -145,3 +145,5 @@ val Typography = Typography(
         letterSpacing = 0.25.sp
     )
 )
+
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")

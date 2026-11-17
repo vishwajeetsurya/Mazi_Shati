@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +76,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -89,34 +87,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.Krushi600
-import com.example.ui.theme.Krushi700
-import com.example.ui.theme.Krushi800
-import com.example.ui.theme.Krushi900
+import com.example.ui.theme.EmeraldBackground
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldMintAccent
+import com.example.ui.theme.EmeraldOnMint
+import com.example.ui.theme.EmeraldOutline
+import com.example.ui.theme.EmeraldPrimaryText
+import com.example.ui.theme.EmeraldSecondaryText
+import com.example.ui.theme.EmeraldSurface
+import com.example.ui.theme.EmeraldTrackDark
 import com.example.ui.theme.StatusErrorBgDark
-import com.example.ui.theme.StatusErrorBgLight
 import com.example.ui.theme.StatusErrorBorderDark
-import com.example.ui.theme.StatusErrorBorderLight
 import com.example.ui.theme.StatusErrorTextDark
-import com.example.ui.theme.StatusErrorTextLight
 import com.example.ui.theme.StatusInfoBgDark
-import com.example.ui.theme.StatusInfoBgLight
 import com.example.ui.theme.StatusInfoBorderDark
-import com.example.ui.theme.StatusInfoBorderLight
 import com.example.ui.theme.StatusInfoTextDark
-import com.example.ui.theme.StatusInfoTextLight
 import com.example.ui.theme.StatusSuccessBgDark
-import com.example.ui.theme.StatusSuccessBgLight
 import com.example.ui.theme.StatusSuccessBorderDark
-import com.example.ui.theme.StatusSuccessBorderLight
 import com.example.ui.theme.StatusSuccessTextDark
-import com.example.ui.theme.StatusSuccessTextLight
 import com.example.ui.theme.StatusWarningBgDark
-import com.example.ui.theme.StatusWarningBgLight
 import com.example.ui.theme.StatusWarningBorderDark
-import com.example.ui.theme.StatusWarningBorderLight
 import com.example.ui.theme.StatusWarningTextDark
-import com.example.ui.theme.StatusWarningTextLight
+import com.example.ui.theme.tabular
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -197,16 +189,16 @@ fun AppTopBar(
             },
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-                scrolledContainerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                actionIconContentColor = MaterialTheme.colorScheme.primary
+                containerColor = EmeraldBackground,
+                scrolledContainerColor = EmeraldSurface,
+                titleContentColor = EmeraldPrimaryText,
+                navigationIconContentColor = EmeraldPrimaryText,
+                actionIconContentColor = EmeraldMintAccent
             )
         )
         HorizontalDivider(
             thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+            color = EmeraldOutline
         )
     }
 }
@@ -301,26 +293,26 @@ fun HeroKpiCard(
     badgeText: String? = null,
     footerContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    val gradient = Brush.linearGradient(
-        colors = listOf(Krushi700, Krushi800, Krushi900)
+    val gradient = Brush.verticalGradient(
+        colors = listOf(EmeraldSurface, EmeraldTrackDark)
     )
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = EmeraldSurface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(brush = gradient, shape = RoundedCornerShape(24.dp))
+                .background(brush = gradient, shape = RoundedCornerShape(16.dp))
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(24.dp)
+                    color = EmeraldOutline,
+                    shape = RoundedCornerShape(16.dp)
                 )
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -329,41 +321,44 @@ fun HeroKpiCard(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.85f)
+                        text = title.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = EmeraldSecondaryText
                     )
                     if (!primaryValue.isNullOrBlank()) {
                         Text(
                             text = primaryValue,
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.displaySmall.tabular(),
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = EmeraldPrimaryText
                         )
                     }
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = EmeraldSecondaryText
                         )
                     }
                 }
                 if (!badgeText.isNullOrBlank()) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                        color = EmeraldContainer,
+                        border = BorderStroke(1.dp, EmeraldOutline)
                     ) {
                         Text(
                             text = badgeText,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = EmeraldMintAccent
                         )
                     }
                 }
@@ -394,7 +389,7 @@ fun HeroKpiCard(
 
 /**
  * 4. MetricBox
- * Translucent metric container inside HeroKpiCard (or standalone tonal metric box) with small icon, large bold number, and short descriptive label.
+ * Deep Emerald nested metric container inside HeroKpiCard with #153834 icon badge, tabular bold figure, and #88ABA4 label.
  */
 @Composable
 fun MetricBox(
@@ -404,39 +399,39 @@ fun MetricBox(
     modifier: Modifier = Modifier,
     isOnHero: Boolean = true
 ) {
-    val bgColor = if (isOnHero) Color.White.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surfaceVariant
-    val borderColor = if (isOnHero) Color.White.copy(alpha = 0.20f) else MaterialTheme.colorScheme.outline
-    val valueColor = if (isOnHero) Color.White else MaterialTheme.colorScheme.onSurface
-    val labelColor = if (isOnHero) Color.White.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val iconTint = if (isOnHero) Color(0xFFA7F3D0) else MaterialTheme.colorScheme.primary
+    val bgColor = if (isOnHero) EmeraldContainer.copy(alpha = 0.65f) else EmeraldSurface
+    val borderColor = EmeraldOutline
+    val valueColor = EmeraldPrimaryText
+    val labelColor = EmeraldSecondaryText
+    val iconTint = EmeraldMintAccent
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = bgColor,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(26.dp),
                 shape = RoundedCornerShape(8.dp),
-                color = if (isOnHero) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                color = EmeraldContainer
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                style = MaterialTheme.typography.titleMedium.tabular().copy(fontSize = 18.sp),
                 fontWeight = FontWeight.Bold,
                 color = valueColor,
                 maxLines = 1,
@@ -444,7 +439,7 @@ fun MetricBox(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -627,33 +622,12 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.3f
     val (bgColor, textColor, borderColor) = when (status) {
-        BadgeStatus.SUCCESS -> if (isDark) {
-            Triple(StatusSuccessBgDark, StatusSuccessTextDark, StatusSuccessBorderDark)
-        } else {
-            Triple(StatusSuccessBgLight, StatusSuccessTextLight, StatusSuccessBorderLight)
-        }
-        BadgeStatus.WARNING -> if (isDark) {
-            Triple(StatusWarningBgDark, StatusWarningTextDark, StatusWarningBorderDark)
-        } else {
-            Triple(StatusWarningBgLight, StatusWarningTextLight, StatusWarningBorderLight)
-        }
-        BadgeStatus.ERROR -> if (isDark) {
-            Triple(StatusErrorBgDark, StatusErrorTextDark, StatusErrorBorderDark)
-        } else {
-            Triple(StatusErrorBgLight, StatusErrorTextLight, StatusErrorBorderLight)
-        }
-        BadgeStatus.INFO -> if (isDark) {
-            Triple(StatusInfoBgDark, StatusInfoTextDark, StatusInfoBorderDark)
-        } else {
-            Triple(StatusInfoBgLight, StatusInfoTextLight, StatusInfoBorderLight)
-        }
-        BadgeStatus.NEUTRAL -> Triple(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            MaterialTheme.colorScheme.outline
-        )
+        BadgeStatus.SUCCESS -> Triple(StatusSuccessBgDark, StatusSuccessTextDark, StatusSuccessBorderDark)
+        BadgeStatus.WARNING -> Triple(StatusWarningBgDark, StatusWarningTextDark, StatusWarningBorderDark)
+        BadgeStatus.ERROR -> Triple(StatusErrorBgDark, StatusErrorTextDark, StatusErrorBorderDark)
+        BadgeStatus.INFO -> Triple(StatusInfoBgDark, StatusInfoTextDark, StatusInfoBorderDark)
+        BadgeStatus.NEUTRAL -> Triple(EmeraldContainer, EmeraldSecondaryText, EmeraldOutline)
     }
 
     Surface(
@@ -712,8 +686,8 @@ fun PrimaryButton(
     isLoading: Boolean = false,
     loading: Boolean = false,
     icon: ImageVector? = null,
-    containerColor: Color = MaterialTheme.colorScheme.primary,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimary
+    containerColor: Color = EmeraldMintAccent,
+    contentColor: Color = EmeraldOnMint
 ) {
     val activeLoading = isLoading || loading
     Button(
@@ -723,7 +697,9 @@ fun PrimaryButton(
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
-            contentColor = contentColor
+            contentColor = contentColor,
+            disabledContainerColor = EmeraldContainer,
+            disabledContentColor = EmeraldSecondaryText
         ),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
     ) {
@@ -745,7 +721,7 @@ fun PrimaryButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -753,7 +729,7 @@ fun PrimaryButton(
 
 /**
  * 10. SecondaryButton
- * Outlined 52dp height secondary action button with 12dp radius and 1dp subtle border.
+ * Deep Emerald secondary button (#153834 container, #2CE6B8 text, 1dp #1D4742 border, 12dp radius).
  */
 @Composable
 fun SecondaryButton(
@@ -768,9 +744,10 @@ fun SecondaryButton(
         enabled = enabled,
         modifier = modifier.heightIn(min = 52.dp),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, EmeraldOutline),
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.onSurface
+            containerColor = EmeraldContainer,
+            contentColor = EmeraldMintAccent
         ),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
     ) {
@@ -779,14 +756,14 @@ fun SecondaryButton(
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = EmeraldMintAccent
             )
             Spacer(modifier = Modifier.width(8.dp))
         }
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -1296,10 +1273,9 @@ fun ErrorState(
     onDismissOrRetry: (() -> Unit)? = null,
     actionText: String? = null
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.3f
-    val bgColor = if (isDark) StatusErrorBgDark else StatusErrorBgLight
-    val borderColor = if (isDark) StatusErrorBorderDark else StatusErrorBorderLight
-    val textColor = if (isDark) StatusErrorTextDark else StatusErrorTextLight
+    val bgColor = StatusErrorBgDark
+    val borderColor = StatusErrorBorderDark
+    val textColor = StatusErrorTextDark
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -1398,7 +1374,8 @@ fun ConfirmationDialog(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
                 )
             ) {
                 Text(confirmText, fontWeight = FontWeight.SemiBold)
@@ -1427,47 +1404,12 @@ fun BottomNavigationBar(
     onItemSelected: (BottomNavItemData) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outline
-        )
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp
-        ) {
-            items.forEach { item ->
-                val isSelected = selectedRoute == item.route
-                NavigationBarItem(
-                    selected = isSelected,
-                    onClick = { onItemSelected(item) },
-                    modifier = Modifier.testTag(item.testTag),
-                    icon = {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
-            }
-        }
-    }
+    EmeraldBottomNavigationBar(
+        items = items,
+        selectedRoute = selectedRoute,
+        onItemSelected = onItemSelected,
+        modifier = modifier
+    )
 }
 
 /**

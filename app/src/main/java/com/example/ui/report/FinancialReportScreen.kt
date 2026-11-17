@@ -447,7 +447,7 @@ private fun CostCategoryDonut(
         MaterialTheme.colorScheme.secondary,
         MaterialTheme.colorScheme.tertiary,
         MaterialTheme.colorScheme.error,
-        MaterialTheme.colorScheme.primaryContainer
+        androidx.compose.ui.graphics.Color(0xFF67E8F9)
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -867,12 +867,12 @@ private fun OverallPnlSummaryCard(
                     Text(
                         stringResource(id = R.string.report_unallocated_expenses),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = currencyFormat.format(report.unallocatedExpensesPaise / 100.0),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

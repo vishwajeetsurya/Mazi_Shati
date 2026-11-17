@@ -451,7 +451,7 @@ private fun HarvestItemRow(
                 Text(
                     text = "Date: ${dateFormat.format(Date(harvest.harvestDateMillis))}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row {
                     IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
@@ -543,6 +543,8 @@ private fun HarvestLotItemRow(lot: HarvestLot) {
 
             LinearProgressIndicator(
                 progress = { progress },
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = androidx.compose.ui.graphics.Color(0xFF061412),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
@@ -562,7 +564,7 @@ private fun HarvestLotItemRow(lot: HarvestLot) {
                 Text(
                     text = "Sold: %.2f %s".format(lot.quantitySold, lot.unit),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -633,14 +635,14 @@ private fun BuyerItemRow(buyer: Buyer, onEdit: () -> Unit = {}, onArchive: () ->
                             Icon(
                                 imageVector = Icons.Default.Store,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.outline,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = buyer.address,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -751,7 +753,7 @@ private fun SaleItemRow(
             Text(
                 text = "Date: ${dateFormat.format(Date(sale.saleDateMillis))}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Row(

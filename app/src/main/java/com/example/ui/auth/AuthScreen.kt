@@ -6,9 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,16 +33,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -72,7 +68,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -89,18 +84,20 @@ import com.example.ui.components.NumberedFormSection
 import com.example.ui.components.StandardTonalCard
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.ThemeMode
-import com.example.ui.theme.Krushi100
-import com.example.ui.theme.Krushi700
-import com.example.ui.theme.Krushi800
-import com.example.ui.theme.Krushi900
-import com.example.ui.theme.PastelEmeraldBgDark
-import com.example.ui.theme.PastelEmeraldBgLight
-import com.example.ui.theme.PastelEmeraldIconDark
-import com.example.ui.theme.PastelEmeraldIconLight
-import com.example.ui.theme.PastelRoseBgDark
-import com.example.ui.theme.PastelRoseBgLight
-import com.example.ui.theme.PastelRoseIconDark
-import com.example.ui.theme.PastelRoseIconLight
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldMintAccent
+import com.example.ui.theme.EmeraldOnMint
+import com.example.ui.theme.EmeraldOutline
+import com.example.ui.theme.EmeraldPrimaryText
+import com.example.ui.theme.EmeraldSecondaryText
+import com.example.ui.theme.EmeraldSurface
+import com.example.ui.theme.EmeraldTrackDark
+import com.example.ui.theme.StatusErrorBgDark
+import com.example.ui.theme.StatusErrorBorderDark
+import com.example.ui.theme.StatusErrorTextDark
+import com.example.ui.theme.StatusSuccessBgDark
+import com.example.ui.theme.StatusSuccessBorderDark
+import com.example.ui.theme.StatusSuccessTextDark
 
 @Composable
 fun AuthScreen(
@@ -129,11 +126,6 @@ fun AuthScreen(
     val focusManager = LocalFocusManager.current
     val strings = state.strings
     val isMarathi = state.language == AppLanguage.MARATHI
-    val isDark = when (state.themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
 
     val resolvedError = state.errorMessageRes?.let { stringResource(id = it) } ?: state.errorMessage
     val resolvedSuccess = state.successMessageRes?.let { stringResource(id = it) } ?: state.successMessage
@@ -148,9 +140,7 @@ fun AuthScreen(
         topBar = {
             AuthTopBar(
                 currentLanguage = state.language,
-                themeMode = state.themeMode,
-                onToggleLanguage = onToggleLanguage,
-                onSetThemeMode = onSetThemeMode
+                onToggleLanguage = onToggleLanguage
             )
         }
     ) { innerPadding ->
@@ -180,7 +170,6 @@ fun AuthScreen(
                     selectedTab = state.selectedTab,
                     loginLabel = if (isMarathi) "लॉगिन करा" else "Sign In",
                     registerLabel = if (isMarathi) "नवीन खाते" else "Create Account",
-                    isDark = isDark,
                     onTabSelected = { tab ->
                         focusManager.clearFocus()
                         onSelectTab(tab)
@@ -198,11 +187,8 @@ fun AuthScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_error_banner"),
-                            color = if (isDark) PastelRoseBgDark else PastelRoseBgLight,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isDark) PastelRoseIconDark.copy(alpha = 0.4f) else PastelRoseIconLight.copy(alpha = 0.3f)
-                            ),
+                            color = StatusErrorBgDark,
+                            border = BorderStroke(1.dp, StatusErrorBorderDark),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Row(
@@ -212,7 +198,7 @@ fun AuthScreen(
                             ) {
                                 Text(
                                     text = msg,
-                                    color = if (isDark) PastelRoseIconDark else PastelRoseIconLight,
+                                    color = StatusErrorTextDark,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
@@ -221,7 +207,7 @@ fun AuthScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = Krushi700,
+                                        color = EmeraldMintAccent,
                                         modifier = Modifier.clickable {
                                             focusManager.clearFocus()
                                             onSelectTab(AuthTab.LOGIN)
@@ -229,7 +215,7 @@ fun AuthScreen(
                                     ) {
                                         Text(
                                             text = if (isMarathi) "लॉगिन करा →" else "Login Now →",
-                                            color = Color.White,
+                                            color = EmeraldOnMint,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -251,16 +237,13 @@ fun AuthScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_success_banner"),
-                            color = if (isDark) PastelEmeraldBgDark else PastelEmeraldBgLight,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isDark) PastelEmeraldIconDark.copy(alpha = 0.4f) else PastelEmeraldIconLight.copy(alpha = 0.3f)
-                            ),
+                            color = StatusSuccessBgDark,
+                            border = BorderStroke(1.dp, StatusSuccessBorderDark),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
                                 text = msg,
-                                color = if (isDark) PastelEmeraldIconDark else PastelEmeraldIconLight,
+                                color = StatusSuccessTextDark,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(14.dp),
@@ -365,9 +348,7 @@ fun AuthScreen(
 @Composable
 private fun AuthTopBar(
     currentLanguage: AppLanguage,
-    themeMode: ThemeMode,
-    onToggleLanguage: (AppLanguage) -> Unit,
-    onSetThemeMode: (ThemeMode) -> Unit
+    onToggleLanguage: (AppLanguage) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -388,14 +369,15 @@ private fun AuthTopBar(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(32.dp)
+                    color = EmeraldContainer,
+                    border = BorderStroke(1.dp, EmeraldOutline),
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Eco,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = EmeraldMintAccent,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -404,78 +386,31 @@ private fun AuthTopBar(
                     text = stringResource(id = R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = EmeraldPrimaryText
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = EmeraldSurface,
+                border = BorderStroke(1.dp, EmeraldOutline)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LanguageChip(
-                            title = "EN",
-                            isSelected = currentLanguage == AppLanguage.ENGLISH,
-                            testTag = "language_toggle_en",
-                            onClick = { onToggleLanguage(AppLanguage.ENGLISH) }
-                        )
-                        LanguageChip(
-                            title = "मराठी",
-                            isSelected = currentLanguage == AppLanguage.MARATHI,
-                            testTag = "language_toggle_mr",
-                            onClick = { onToggleLanguage(AppLanguage.MARATHI) }
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            val next = when (themeMode) {
-                                ThemeMode.LIGHT -> ThemeMode.DARK
-                                ThemeMode.DARK -> ThemeMode.SYSTEM
-                                ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                            }
-                            onSetThemeMode(next)
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("theme_toggle_button")
-                    ) {
-                        when (themeMode) {
-                            ThemeMode.LIGHT -> Icon(
-                                imageVector = Icons.Default.LightMode,
-                                contentDescription = "Light Mode",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            ThemeMode.DARK -> Icon(
-                                imageVector = Icons.Default.DarkMode,
-                                contentDescription = "Dark Mode",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            ThemeMode.SYSTEM -> Icon(
-                                imageVector = Icons.Default.SettingsBrightness,
-                                contentDescription = "System Theme",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    LanguageChip(
+                        title = "EN",
+                        isSelected = currentLanguage == AppLanguage.ENGLISH,
+                        testTag = "language_toggle_en",
+                        onClick = { onToggleLanguage(AppLanguage.ENGLISH) }
+                    )
+                    LanguageChip(
+                        title = "मराठी",
+                        isSelected = currentLanguage == AppLanguage.MARATHI,
+                        testTag = "language_toggle_mr",
+                        onClick = { onToggleLanguage(AppLanguage.MARATHI) }
+                    )
                 }
             }
         }
@@ -531,19 +466,16 @@ private fun AuthBrandHeader(
         Box(
             modifier = Modifier
                 .size(64.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Krushi700, Krushi800, Krushi900)
-                    )
-                ),
+                .clip(RoundedCornerShape(18.dp))
+                .background(EmeraldContainer)
+                .border(1.dp, EmeraldOutline, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Eco,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(34.dp)
+                tint = EmeraldMintAccent,
+                modifier = Modifier.size(32.dp)
             )
         }
 
@@ -555,7 +487,7 @@ private fun AuthBrandHeader(
             },
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = EmeraldPrimaryText,
             textAlign = TextAlign.Center
         )
 
@@ -566,7 +498,7 @@ private fun AuthBrandHeader(
                 if (isMarathi) "तुमचा १०-अंकी मोबाईल नंबर आणि ४-अंकी सुरक्षा पिन टाकून प्रवेश करा" else "Sign in with your 10-digit mobile number and 4-digit security PIN"
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = EmeraldSecondaryText,
             textAlign = TextAlign.Center
         )
     }
@@ -577,7 +509,6 @@ private fun AuthSegmentedTabs(
     selectedTab: AuthTab,
     loginLabel: String,
     registerLabel: String,
-    isDark: Boolean,
     onTabSelected: (AuthTab) -> Unit
 ) {
     Surface(
@@ -585,8 +516,8 @@ private fun AuthSegmentedTabs(
             .fillMaxWidth()
             .height(48.dp),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        color = EmeraldTrackDark,
+        border = BorderStroke(1.dp, EmeraldOutline)
     ) {
         Row(
             modifier = Modifier
@@ -597,15 +528,11 @@ private fun AuthSegmentedTabs(
         ) {
             val isLogin = selectedTab == AuthTab.LOGIN
             val loginBg by animateColorAsState(
-                targetValue = if (isLogin) MaterialTheme.colorScheme.surface else Color.Transparent,
+                targetValue = if (isLogin) EmeraldContainer else Color.Transparent,
                 label = "tab_login_bg"
             )
             val loginTextCol by animateColorAsState(
-                targetValue = if (isLogin) {
-                    if (isDark) Krushi100 else Krushi800
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                targetValue = if (isLogin) EmeraldMintAccent else EmeraldSecondaryText,
                 label = "tab_login_txt"
             )
 
@@ -615,6 +542,10 @@ private fun AuthSegmentedTabs(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(10.dp))
                     .background(loginBg)
+                    .then(
+                        if (isLogin) Modifier.border(1.dp, EmeraldOutline, RoundedCornerShape(10.dp))
+                        else Modifier
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -633,15 +564,11 @@ private fun AuthSegmentedTabs(
 
             val isRegister = selectedTab == AuthTab.REGISTER
             val regBg by animateColorAsState(
-                targetValue = if (isRegister) MaterialTheme.colorScheme.surface else Color.Transparent,
+                targetValue = if (isRegister) EmeraldContainer else Color.Transparent,
                 label = "tab_reg_bg"
             )
             val regTextCol by animateColorAsState(
-                targetValue = if (isRegister) {
-                    if (isDark) Krushi100 else Krushi800
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                targetValue = if (isRegister) EmeraldMintAccent else EmeraldSecondaryText,
                 label = "tab_reg_txt"
             )
 
@@ -651,6 +578,10 @@ private fun AuthSegmentedTabs(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(10.dp))
                     .background(regBg)
+                    .then(
+                        if (isRegister) Modifier.border(1.dp, EmeraldOutline, RoundedCornerShape(10.dp))
+                        else Modifier
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -869,14 +800,14 @@ private fun LoginScreenCard(
                     .testTag("login_submit_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Krushi700,
-                    contentColor = Color.White
+                    containerColor = EmeraldMintAccent,
+                    contentColor = EmeraldOnMint
                 )
             ) {
                 if (state.isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
-                        color = Color.White,
+                        color = EmeraldOnMint,
                         strokeWidth = 2.5.dp
                     )
                 } else {
@@ -1247,14 +1178,14 @@ private fun RegisterScreenCard(
                         .testTag("register_submit_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Krushi700,
-                        contentColor = Color.White
+                        containerColor = EmeraldMintAccent,
+                        contentColor = EmeraldOnMint
                     )
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
-                            color = Color.White,
+                            color = EmeraldOnMint,
                             strokeWidth = 2.5.dp
                         )
                     } else {

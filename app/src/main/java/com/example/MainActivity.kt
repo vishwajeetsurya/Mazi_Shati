@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -11,7 +12,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,22 +32,20 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
@@ -164,21 +162,33 @@ enum class RootBottomTab(
     val labelMr: String,
     val icon: ImageVector
 ) {
-    HOME(
+    DASHBOARD(
         route = AppRoutes.HOME,
-        labelEn = "Home",
-        labelMr = "मुख्यपृष्ठ",
-        icon = Icons.Default.Home
+        labelEn = "Dashboard",
+        labelMr = "डॅशबोर्ड",
+        icon = Icons.Default.Dashboard
     ),
-    BATAI(
+    CROPS(
+        route = AppRoutes.FARM_CROP,
+        labelEn = "Crops",
+        labelMr = "पिके",
+        icon = Icons.Default.Eco
+    ),
+    EXPENSES(
+        route = AppRoutes.EXPENSE_INCOME,
+        labelEn = "Expenses",
+        labelMr = "खर्च",
+        icon = Icons.Default.ReceiptLong
+    ),
+    BATAAI(
         route = AppRoutes.BATAI,
-        labelEn = "Batai",
+        labelEn = "Bataai",
         labelMr = "बटाई",
         icon = Icons.Default.Handshake
     ),
     MORE(
         route = AppRoutes.MORE,
-        labelEn = "Settings",
+        labelEn = "More",
         labelMr = "अधिक",
         icon = Icons.Default.MoreHoriz
     )
@@ -216,7 +226,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(0xFF071917.toInt()),
+            navigationBarStyle = SystemBarStyle.dark(0xFF0E2926.toInt())
+        )
         setContent {
             val authUiState by authViewModel.uiState.collectAsState()
 
@@ -225,11 +238,7 @@ class MainActivity : ComponentActivity() {
                 updateLocaleContext(baseContext, authUiState.language)
             }
 
-            val darkTheme = when (authUiState.themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-            }
+            val darkTheme = true
 
             CompositionLocalProvider(LocalContext provides localizedContext) {
                 KrishiMitraTheme(themeMode = authUiState.themeMode) {
@@ -294,6 +303,8 @@ class MainActivity : ComponentActivity() {
 
                         val activeBottomRoute = when (currentRoute) {
                             AppRoutes.HOME -> AppRoutes.HOME
+                            AppRoutes.FARM_CROP -> AppRoutes.FARM_CROP
+                            AppRoutes.EXPENSE_INCOME -> AppRoutes.EXPENSE_INCOME
                             AppRoutes.BATAI -> AppRoutes.BATAI
                             else -> AppRoutes.MORE
                         }
@@ -364,6 +375,12 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onNavigateToReports = {
                                             navController.navigate(AppRoutes.FINANCIAL_REPORTS) { launchSingleTop = true }
+                                        },
+                                        onNavigateToOrganizer = {
+                                            navController.navigate(AppRoutes.FARM_ORGANIZER) { launchSingleTop = true }
+                                        },
+                                        onNavigateToDocuments = {
+                                            navController.navigate(AppRoutes.FARM_DOCUMENTS) { launchSingleTop = true }
                                         },
                                         onSyncClick = dashboardViewModel::syncToFirestore,
                                         onToggleLanguage = authViewModel::toggleLanguage,
@@ -677,57 +694,36 @@ private fun MoreToolsScreen(
             }
 
             // ================================================================
-            // 01 — Appearance (Light / Dark / System)
+            // 01 — Visual Theme (Deep Emerald Fintech Dark)
             // ================================================================
             item {
                 NumberedFormSection(
                     number = 1,
-                    title = if (isMarathi) "देखावा (Appearance)" else "Appearance",
-                    description = if (isMarathi) "तुमच्या पसंतीनुसार प्रकाश किंवा गडद मोड निवडा" else "Choose Light, Dark, or System default theme"
+                    title = if (isMarathi) "देखावा (Theme)" else "Visual Design System",
+                    description = if (isMarathi) "डीप एमराल्ड फिनटेक डार्क थीम सक्रिय आहे" else "Deep Emerald Fintech Dark palette active globally"
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val modes = listOf(
-                            Triple(ThemeMode.LIGHT, if (isMarathi) "लाइट" else "Light", Icons.Default.LightMode),
-                            Triple(ThemeMode.DARK, if (isMarathi) "डार्क" else "Dark", Icons.Default.DarkMode),
-                            Triple(ThemeMode.SYSTEM, if (isMarathi) "सिस्टम" else "System", Icons.Default.SettingsBrightness)
-                        )
-                        modes.forEach { (mode, label, icon) ->
-                            val selected = authState.themeMode == mode
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onSetThemeMode(mode) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isMarathi) "डीप एमराल्ड डार्क मोड" else "Deep Emerald Dark",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isMarathi) "शेती व हिशोबासाठी उच्च-कॉन्ट्रास्ट गडद देखावा" else "High-contrast dark emerald fintech styling",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                        StatusBadge(
+                            text = if (isMarathi) "सक्रिय" else "Active",
+                            status = BadgeStatus.SUCCESS
+                        )
                     }
                 }
             }
@@ -857,8 +853,8 @@ private fun MoreToolsScreen(
                             .testTag("more_logout_button"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.error
                         )
                     ) {
                         Icon(

@@ -117,8 +117,8 @@ import com.example.ui.i18n.AppStrings
 import com.example.ui.theme.Krushi100
 import com.example.ui.theme.Krushi700
 import com.example.ui.theme.Krushi800
-import com.example.ui.theme.PastelAmberBgLight
-import com.example.ui.theme.PastelAmberIconLight
+import com.example.ui.theme.EmeraldTrackDark
+import com.example.ui.theme.PastelAmberIconDark
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -995,7 +995,7 @@ fun StepIndicator(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(14.dp)
                             )
                         } else {
@@ -1717,7 +1717,7 @@ fun CropPlanningStepView(
                                 text = "${flow.intercropCompanion.cropName.ifBlank { "Intercrop" }} ($compPct%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = PastelAmberIconLight
+                                color = PastelAmberIconDark
                             )
                         }
                         Row(
@@ -1725,6 +1725,7 @@ fun CropPlanningStepView(
                                 .fillMaxWidth()
                                 .height(12.dp)
                                 .clip(CircleShape)
+                                .background(EmeraldTrackDark)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1736,7 +1737,7 @@ fun CropPlanningStepView(
                                 modifier = Modifier
                                     .weight(compWeight)
                                     .fillMaxHeight()
-                                    .background(Color(0xFFD97706))
+                                    .background(PastelAmberIconDark)
                             )
                         }
                     }
@@ -1837,7 +1838,7 @@ private fun CropTwoColumnSelectorGrid(
                                     Icon(
                                         imageVector = if (isSelected) Icons.Default.Check else Icons.Default.Spa,
                                         contentDescription = null,
-                                        tint = if (isSelected) Color.White else MaterialTheme.colorScheme.primary,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }

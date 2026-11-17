@@ -46,6 +46,9 @@ data class DashboardSummaryUiState(
     val farmsCount: Int = 0,
     val activeCropsCount: Int = 0,
     val workersCount: Int = 0,
+    val totalAcres: Double = 0.0,
+    val primaryFarmLocation: String = "",
+    val activeCropNames: List<String> = emptyList(),
     val syncState: SyncState = SyncState.Idle,
     val recentActivities: List<DashboardActivityItem> = emptyList()
 )
@@ -149,6 +152,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     .sortedByDescending { it.dateMillis }
                     .take(5)
 
+                val totalAcres = activeFarms.sumOf { it.totalArea }
+                val primaryLocation = activeFarms.firstOrNull { it.location.isNotBlank() }?.location.orEmpty()
+                val cropNames = activeCrops.mapNotNull { it.cropName.trim().takeIf { n -> n.isNotEmpty() } }.distinct()
+
                 DashboardSummaryUiState(
                     totalIncome = totalIncomeRupees,
                     totalExpense = totalExpenseRupees,
@@ -156,6 +163,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     farmsCount = activeFarms.size,
                     activeCropsCount = activeCrops.size,
                     workersCount = activeWorkers.size,
+                    totalAcres = totalAcres,
+                    primaryFarmLocation = primaryLocation,
+                    activeCropNames = cropNames,
                     syncState = _syncState.value,
                     recentActivities = mergedRecent
                 )

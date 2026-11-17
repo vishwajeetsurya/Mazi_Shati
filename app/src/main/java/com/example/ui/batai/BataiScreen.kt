@@ -402,7 +402,7 @@ fun AgreementsListView(
             AlertDialog(
                 onDismissRequest = { agreementToEdit = null },
                 shape = RoundedCornerShape(20.dp),
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = MaterialTheme.colorScheme.surface,
                 title = {
                     Text(
                         if (isMarathi) "बटाई करार संपादित करा" else "Edit Batai Agreement",
@@ -582,7 +582,7 @@ fun AgreementCard(
                         modifier = Modifier
                             .weight(partnerFloat)
                             .fillMaxHeight()
-                            .background(Color(0xFFD97706))
+                            .background(Color(0xFFFBBF24))
                     )
                 }
             }
@@ -1644,7 +1644,7 @@ fun Step5ReviewAndActivate(
                 Text(
                     text = if (isMarathi) "कोणतेही खर्च नियम निश्चित केलेले नाहीत (सर्व अनिश्चित)" else "No expense rules configured (all left unconfigured).",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 configuredRules.forEach { (cat, rule) ->

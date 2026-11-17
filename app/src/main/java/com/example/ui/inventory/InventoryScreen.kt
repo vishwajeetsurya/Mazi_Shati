@@ -79,6 +79,7 @@ import com.example.ui.components.PrimaryButton
 import com.example.ui.components.StandardTonalCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.AppLanguage
+import com.example.ui.theme.EmeraldTrackDark
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -461,7 +462,7 @@ private fun InventoryItemCard(
                     isOut || isLow -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.primary
                 },
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                trackColor = EmeraldTrackDark
             )
 
             Row(
