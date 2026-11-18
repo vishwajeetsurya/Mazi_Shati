@@ -12,6 +12,7 @@ import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.ThemeMode
 import com.example.ui.i18n.getAppStrings
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
@@ -381,7 +382,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         isLoading = false,
                         isAuthenticated = false,
                         errorMessageRes = null,
-                        errorMessage = e.localizedMessage ?: e.message ?: "Firebase registration failed."
+                        errorMessage = formatAuthError(e, "Firebase registration failed.")
                     )
                 }
             }
@@ -529,7 +530,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         loginPinInput = "",
                         loginPinErrorRes = null,
                         errorMessageRes = null,
-                        errorMessage = e.localizedMessage ?: e.message ?: "Firebase sign-in failed."
+                        errorMessage = formatAuthError(e, "Firebase sign-in failed.")
                     )
                 }
             }
@@ -665,6 +666,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 successMessage = null
             )
         }
+    }
+
+    private fun formatAuthError(e: Exception, fallback: String): String {
+        val keyPrefix = runCatching {
+            FirebaseApp.getInstance().options.apiKey.take(10)
+        }.getOrDefault("none")
+        val baseMsg = e.localizedMessage ?: e.message ?: fallback
+        return "$baseMsg [Key prefix: $keyPrefix...]"
     }
 
     companion object {
