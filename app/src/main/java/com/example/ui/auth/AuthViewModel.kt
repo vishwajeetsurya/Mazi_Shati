@@ -14,6 +14,8 @@ import com.example.ui.i18n.ThemeMode
 import com.example.ui.i18n.getAppStrings
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -254,8 +256,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Registration Flow:
      * 1. Validates Name, 10-digit Phone, and 4-to-6 digit PIN.
-     * 2. Saves hashed PIN & Farmer Profile to local UserPreferencesRepository.
-     * 3. If a Google Firebase Auth session is active, syncs Farmer Profile to Firebase Auth displayName and Firestore `/users/{userId}`.
+     * 2. Creates the user account in Firebase Authentication using pseudo-email + password.
+     * 3. Saves/syncs the user document to Firestore `/users/{uid}` and caches registration locally.
      */
     fun onRegisterSubmit() {
         val current = _uiState.value
@@ -309,34 +311,52 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isLoading = true, errorMessageRes = null, errorMessage = null) }
         viewModelScope.launch {
             try {
-                val user = try { firebaseAuth.currentUser } catch (_: Exception) { null }
-                val uid = user?.uid ?: "uid_$phone"
-
-                if (user != null) {
-                    try {
-                        val profileUpdates = UserProfileChangeRequest.Builder()
-                            .setDisplayName("$name|$village")
-                            .build()
-                        user.updateProfile(profileUpdates).await()
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Optional displayName update skipped: ${e.message}")
-                    }
-                    repository.saveProfileToFirestore(
-                        userId = uid,
-                        farmerName = name,
-                        phoneNumber = phone,
-                        village = village,
-                        pin = pin
-                    )
-                } else {
-                    repository.saveRegistration(
-                        farmerName = name,
-                        phoneNumber = phone,
-                        village = village,
-                        pin = pin,
-                        uid = uid
-                    )
+                val appContext = getApplication<Application>()
+                if (!SmartKrushiApp.ensureFirebaseInitialized(appContext)) {
+                    throw IllegalStateException("Firebase initialization failed. Check google-services.json configuration.")
                 }
+
+                val email = UserPreferencesRepository.toPseudoEmail(phone)
+                val password = UserPreferencesRepository.toFirebasePassword(pin)
+
+                val authResult = firebaseAuth.createUserWithEmailAndPassword(email, password).await()
+                val user = authResult.user ?: firebaseAuth.currentUser
+                val uid = user?.uid?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Firebase Authentication did not return a valid user UID.")
+
+                try {
+                    val profileUpdates = UserProfileChangeRequest.Builder()
+                        .setDisplayName("$name|$village")
+                        .build()
+                    user.updateProfile(profileUpdates).await()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Optional displayName update skipped: ${e.message}")
+                }
+
+                val db = SmartKrushiApp.getFirestoreInstance(appContext)
+                val userDocData = hashMapOf<String, Any>(
+                    "uid" to uid,
+                    "farmerName" to name,
+                    "phoneNumber" to phone,
+                    "village" to village,
+                    "pseudoEmail" to email,
+                    "language" to current.language.code,
+                    "themeMode" to current.themeMode.code,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                db.collection(UserPreferencesRepository.USERS_COLLECTION)
+                    .document(uid)
+                    .set(userDocData, SetOptions.merge())
+                    .await()
+
+                repository.saveRegistration(
+                    farmerName = name,
+                    phoneNumber = phone,
+                    village = village,
+                    pin = pin,
+                    uid = uid
+                )
 
                 _uiState.update {
                     it.copy(
@@ -355,12 +375,13 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Registration failed for $phone", e)
+                Log.e(TAG, "Firebase registration failed for $phone", e)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessageRes = R.string.err_auth_failed,
-                        errorMessage = e.localizedMessage
+                        isAuthenticated = false,
+                        errorMessageRes = null,
+                        errorMessage = e.localizedMessage ?: e.message ?: "Firebase registration failed."
                     )
                 }
             }
@@ -394,8 +415,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Login Flow:
-     * 1. Verifies 10-digit Phone and 4-to-6 digit PIN against local cryptographic hash or active Google Firebase session.
-     * 2. If a Google Firebase Auth session is active, syncs `/users/{userId}` profile from Firestore.
+     * 1. Signs in against Firebase Authentication using pseudo-email + PIN password.
+     * 2. Fetches or initializes `/users/{uid}` in Firestore and caches the profile locally.
      */
     fun onLoginSubmit() {
         val current = _uiState.value
@@ -432,57 +453,51 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
-                val localProfile = repository.userProfile.value
-                val currentUser = try { firebaseAuth.currentUser } catch (_: Exception) { null }
-
-                if (localProfile.hasPin && localProfile.phoneNumber == phone) {
-                    if (!repository.verifyPin(pin)) {
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                loginPinInput = "",
-                                loginPinErrorRes = R.string.err_wrong_pin,
-                                errorMessageRes = R.string.err_wrong_pin,
-                                errorMessage = null
-                            )
-                        }
-                        return@launch
-                    }
-                } else if (!localProfile.isRegistered && currentUser == null) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            selectedTab = AuthTab.REGISTER,
-                            regPhoneInput = phone,
-                            loginPinInput = "",
-                            errorMessageRes = R.string.err_no_account_found,
-                            errorMessage = null
-                        )
-                    }
-                    return@launch
-                } else if (localProfile.hasPin && !repository.verifyPin(pin)) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            loginPinInput = "",
-                            loginPinErrorRes = R.string.err_wrong_pin,
-                            errorMessageRes = R.string.err_wrong_pin,
-                            errorMessage = null
-                        )
-                    }
-                    return@launch
+                val appContext = getApplication<Application>()
+                if (!SmartKrushiApp.ensureFirebaseInitialized(appContext)) {
+                    throw IllegalStateException("Firebase initialization failed. Check google-services.json configuration.")
                 }
 
-                val uid = currentUser?.uid ?: localProfile.uid.ifBlank { "uid_$phone" }
-                val cloudProfile = if (currentUser != null) {
-                    repository.fetchProfileFromFirestore(userId = currentUser.uid, fallbackPhone = phone)
-                } else null
+                val email = UserPreferencesRepository.toPseudoEmail(phone)
+                val password = UserPreferencesRepository.toFirebasePassword(pin)
 
+                val authResult = firebaseAuth.signInWithEmailAndPassword(email, password).await()
+                val user = authResult.user ?: firebaseAuth.currentUser
+                val uid = user?.uid?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Firebase Authentication did not return a valid user UID.")
+
+                val db = SmartKrushiApp.getFirestoreInstance(appContext)
+                val userDocRef = db.collection(UserPreferencesRepository.USERS_COLLECTION).document(uid)
+                val snapshot = userDocRef.get().await()
+
+                val cloudProfile = if (snapshot.exists()) {
+                    repository.fetchProfileFromFirestore(userId = uid, fallbackPhone = phone)
+                } else {
+                    null
+                }
+
+                val displayParts = user.displayName?.split("|") ?: emptyList()
                 val resolvedName = cloudProfile?.farmerName?.takeIf { it.isNotBlank() }
-                    ?: localProfile.farmerName.takeIf { it.isNotBlank() }
+                    ?: displayParts.getOrNull(0)?.takeIf { it.isNotBlank() }
                     ?: "Farmer ($phone)"
                 val resolvedVillage = cloudProfile?.village?.takeIf { it.isNotBlank() }
-                    ?: localProfile.village
+                    ?: displayParts.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    ?: ""
+
+                if (!snapshot.exists()) {
+                    val userDocData = hashMapOf<String, Any>(
+                        "uid" to uid,
+                        "farmerName" to resolvedName,
+                        "phoneNumber" to phone,
+                        "village" to resolvedVillage,
+                        "pseudoEmail" to email,
+                        "language" to current.language.code,
+                        "themeMode" to current.themeMode.code,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                    userDocRef.set(userDocData, SetOptions.merge()).await()
+                }
 
                 repository.saveRegistration(
                     farmerName = resolvedName,
@@ -506,14 +521,15 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "PIN login failed for $phone", e)
+                Log.e(TAG, "Firebase login failed for $phone", e)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isAuthenticated = false,
                         loginPinInput = "",
-                        loginPinErrorRes = R.string.err_wrong_pin,
-                        errorMessageRes = R.string.err_wrong_pin,
-                        errorMessage = null
+                        loginPinErrorRes = null,
+                        errorMessageRes = null,
+                        errorMessage = e.localizedMessage ?: e.message ?: "Firebase sign-in failed."
                     )
                 }
             }

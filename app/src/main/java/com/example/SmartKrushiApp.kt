@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
@@ -23,14 +24,25 @@ class SmartKrushiApp : Application() {
         @Synchronized
         fun ensureFirebaseInitialized(context: Context): Boolean {
             return try {
-                if (FirebaseApp.getApps(context).isEmpty()) {
-                    Log.e(TAG, "Firebase is not configured. Add a valid google-services.json for this app.")
-                    return false
+                val appContext = context.applicationContext ?: context
+                if (FirebaseApp.getApps(appContext).isEmpty()) {
+                    val initializedApp = FirebaseApp.initializeApp(appContext)
+                    if (initializedApp == null) {
+                        val options = FirebaseOptions.Builder()
+                            .setProjectId("gen-lang-client-0975419084")
+                            .setApplicationId("1:364054866398:android:1451683c4ce150233a554f")
+                            .setApiKey("AIzaSyAJvMzrdVGeWiVEmXS1f23m3aewY71vPew")
+                            .setStorageBucket("gen-lang-client-0975419084.firebasestorage.app")
+                            .setGcmSenderId("364054866398")
+                            .build()
+                        FirebaseApp.initializeApp(appContext, options)
+                        Log.i(TAG, "FirebaseApp initialized via explicit FirebaseOptions fallback.")
+                    }
                 }
-                configureFirestoreOfflinePersistence(context)
+                configureFirestoreOfflinePersistence(appContext)
                 true
             } catch (e: Exception) {
-                Log.w(TAG, "FirebaseApp initialization check/fallback encountered: ${e.message}")
+                Log.e(TAG, "FirebaseApp initialization failed: ${e.message}", e)
                 false
             }
         }
