@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.batai.AgreementStatus
 import com.example.data.model.batai.AssignmentScope
 import com.example.data.model.batai.BataiAgreement
+import com.example.data.model.batai.CustomWorkRule
 import com.example.data.model.batai.ExpenseResponsibilityRule
 import com.example.data.model.batai.ExpenseWorkCategory
 import com.example.data.model.batai.LabourResponsibilityRule
@@ -14,8 +15,11 @@ import com.example.data.model.batai.Partner
 import com.example.data.model.batai.PartnerAssignment
 import com.example.data.model.batai.ProfitSharingMethod
 import com.example.data.model.batai.ResponsibilityType
+import com.example.data.model.batai.StandardWorkRuleCategory
+import com.example.data.model.batai.WorkExpensePayer
 import com.example.data.model.farm.Farm
 import com.example.data.model.farm.Plot
+import java.util.UUID
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FirestoreBataiRepository
 import com.example.data.repository.FirestoreFarmRepository
@@ -67,6 +71,8 @@ sealed class ConfirmAction {
 }
 
 data class CreateAgreementFlowState(
+    val editingAgreementId: String? = null,
+    val editingAssignmentId: String? = null,
     val currentStep: CreateAgreementStep = CreateAgreementStep.SELECT_FARM,
     val selectedFarmId: String = "",
     val selectedPartnerId: String = "",
@@ -84,10 +90,14 @@ data class CreateAgreementFlowState(
     val labourRule: LabourResponsibilityRule = LabourResponsibilityRule(
         responsibilityType = ResponsibilityType.UNCONFIGURED.name
     ),
+    // 15 Standard Work Division Rules (OWNER | PARTNER | BOTH) + Dynamic Custom Work Rules
+    val workDivisionRules: Map<StandardWorkRuleCategory, WorkExpensePayer> = StandardWorkRuleCategory.defaultRulesMap(),
+    val customWorkRules: List<CustomWorkRule> = emptyList(),
     val notes: String = "",
     val validationError: String? = null,
     val isSubmitting: Boolean = false
 ) {
+    val isEditMode: Boolean get() = !editingAgreementId.isNullOrBlank()
     val ownerProfitDouble: Double get() = ownerProfitPercentage.toDoubleOrNull() ?: 0.0
     val partnerProfitDouble: Double get() = partnerProfitPercentage.toDoubleOrNull() ?: 0.0
 
@@ -561,6 +571,51 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
         _currentTab.value = BataiTab.CREATE_AGREEMENT
     }
 
+    fun startEditAgreementFlow(agreement: BataiAgreement, initialStep: CreateAgreementStep = CreateAgreementStep.RULES_CONFIGURATION) {
+        val restoredExpenseRules = ExpenseWorkCategory.values().associateWith { cat ->
+            agreement.expenseRules.firstOrNull { it.category == cat.code }
+                ?: ExpenseResponsibilityRule(category = cat.code, responsibilityType = ResponsibilityType.UNCONFIGURED.name)
+        }
+        val restoredWorkDivisionRules = StandardWorkRuleCategory.values().associateWith { stdCat ->
+            val savedPayer = agreement.workDivisionRules[stdCat.code]
+            if (savedPayer != null) {
+                WorkExpensePayer.fromString(savedPayer)
+            } else {
+                val legacy = restoredExpenseRules[stdCat.legacyWorkCategory]
+                when (legacy?.respTypeEnum) {
+                    ResponsibilityType.OWNER_FULL -> WorkExpensePayer.OWNER
+                    ResponsibilityType.PARTNER_FULL -> WorkExpensePayer.PARTNER
+                    ResponsibilityType.SHARED_PERCENTAGE -> WorkExpensePayer.BOTH
+                    else -> stdCat.defaultPayer
+                }
+            }
+        }
+        _createFlow.value = CreateAgreementFlowState(
+            editingAgreementId = agreement.id,
+            editingAssignmentId = agreement.assignmentId,
+            currentStep = initialStep,
+            selectedFarmId = agreement.farmId,
+            selectedPartnerId = agreement.partnerId,
+            scope = agreement.scopeEnum,
+            selectedPlotIds = agreement.applicablePlotIds.toSet(),
+            startDateMillis = agreement.effectiveStartDateMillis,
+            endDateMillis = agreement.effectiveEndDateMillis,
+            profitSharingMethod = agreement.profitMethodEnum,
+            ownerProfitPercentage = agreement.ownerProfitPercentage.toInt().toString(),
+            partnerProfitPercentage = agreement.partnerProfitPercentage.toInt().toString(),
+            expenseRules = restoredExpenseRules,
+            labourRule = agreement.labourRule,
+            workDivisionRules = restoredWorkDivisionRules,
+            customWorkRules = agreement.customWorkRules,
+            notes = agreement.notes
+        )
+        _currentTab.value = BataiTab.CREATE_AGREEMENT
+    }
+
+    fun setWizardStep(step: CreateAgreementStep) {
+        _createFlow.update { it.copy(currentStep = step, validationError = null) }
+    }
+
     fun selectWizardFarm(farmId: String) {
         _createFlow.update { it.copy(selectedFarmId = farmId, selectedPlotIds = emptySet(), validationError = null) }
     }
@@ -586,6 +641,84 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 ownerProfitPercentage = ownerPercent,
                 partnerProfitPercentage = partnerPercent,
+                validationError = null
+            )
+        }
+    }
+
+    fun setWizardWorkDivisionRule(category: StandardWorkRuleCategory, payer: WorkExpensePayer) {
+        _createFlow.update { current ->
+            val updatedWorkMap = current.workDivisionRules.toMutableMap()
+            updatedWorkMap[category] = payer
+
+            val ownerPct = current.ownerProfitDouble.takeIf { it in 0.0..100.0 } ?: 50.0
+            val partnerPct = (100.0 - ownerPct).coerceIn(0.0, 100.0)
+            val (respType, oP, pP) = when (payer) {
+                WorkExpensePayer.OWNER -> Triple(ResponsibilityType.OWNER_FULL, 100.0, 0.0)
+                WorkExpensePayer.PARTNER -> Triple(ResponsibilityType.PARTNER_FULL, 0.0, 100.0)
+                WorkExpensePayer.BOTH -> Triple(ResponsibilityType.SHARED_PERCENTAGE, ownerPct, partnerPct)
+            }
+
+            val updatedExpenseMap = current.expenseRules.toMutableMap()
+            updatedExpenseMap[category.legacyWorkCategory] = ExpenseResponsibilityRule(
+                category = category.legacyWorkCategory.code,
+                responsibilityType = respType.name,
+                ownerPercentage = oP,
+                partnerPercentage = pP
+            )
+
+            val updatedLabour = if (category == StandardWorkRuleCategory.LABOUR) {
+                LabourResponsibilityRule(
+                    responsibilityType = respType.name,
+                    ownerPercentage = oP,
+                    partnerPercentage = pP
+                )
+            } else {
+                current.labourRule
+            }
+
+            current.copy(
+                workDivisionRules = updatedWorkMap,
+                expenseRules = updatedExpenseMap,
+                labourRule = updatedLabour,
+                validationError = null
+            )
+        }
+    }
+
+    fun addCustomWorkRule(initialTitle: String = "") {
+        _createFlow.update { current ->
+            val newRule = CustomWorkRule(
+                id = UUID.randomUUID().toString(),
+                title = initialTitle,
+                payer = WorkExpensePayer.BOTH.name
+            )
+            current.copy(customWorkRules = current.customWorkRules + newRule, validationError = null)
+        }
+    }
+
+    fun updateCustomWorkRuleTitle(ruleId: String, title: String) {
+        _createFlow.update { current ->
+            val updated = current.customWorkRules.map {
+                if (it.id == ruleId) it.copy(title = title) else it
+            }
+            current.copy(customWorkRules = updated, validationError = null)
+        }
+    }
+
+    fun updateCustomWorkRulePayer(ruleId: String, payer: WorkExpensePayer) {
+        _createFlow.update { current ->
+            val updated = current.customWorkRules.map {
+                if (it.id == ruleId) it.copy(payer = payer.name) else it
+            }
+            current.copy(customWorkRules = updated, validationError = null)
+        }
+    }
+
+    fun removeCustomWorkRule(ruleId: String) {
+        _createFlow.update { current ->
+            current.copy(
+                customWorkRules = current.customWorkRules.filterNot { it.id == ruleId },
                 validationError = null
             )
         }
@@ -705,7 +838,59 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val uid = resolvedUid
 
+                val ownerProfitPct = flow.ownerProfitDouble
+                val partnerProfitPct = flow.partnerProfitDouble
+
+                // Sync 15 workDivisionRules into 12 legacy expenseRules so settlement & report engines stay 100% consistent
+                val syncedExpenseRules = ExpenseWorkCategory.values().map { legacyCat ->
+                    val existing = flow.expenseRules[legacyCat]
+                    if (existing != null && existing.respTypeEnum != ResponsibilityType.UNCONFIGURED) {
+                        existing
+                    } else {
+                        val stdMatch = StandardWorkRuleCategory.values().firstOrNull { it.legacyWorkCategory == legacyCat }
+                        val payer = stdMatch?.let { flow.workDivisionRules[it] }
+                        when (payer) {
+                            WorkExpensePayer.OWNER -> ExpenseResponsibilityRule(
+                                category = legacyCat.code,
+                                responsibilityType = ResponsibilityType.OWNER_FULL.name,
+                                ownerPercentage = 100.0,
+                                partnerPercentage = 0.0
+                            )
+                            WorkExpensePayer.PARTNER -> ExpenseResponsibilityRule(
+                                category = legacyCat.code,
+                                responsibilityType = ResponsibilityType.PARTNER_FULL.name,
+                                ownerPercentage = 0.0,
+                                partnerPercentage = 100.0
+                            )
+                            WorkExpensePayer.BOTH -> ExpenseResponsibilityRule(
+                                category = legacyCat.code,
+                                responsibilityType = ResponsibilityType.SHARED_PERCENTAGE.name,
+                                ownerPercentage = ownerProfitPct,
+                                partnerPercentage = partnerProfitPct
+                            )
+                            null -> existing ?: ExpenseResponsibilityRule(category = legacyCat.code)
+                        }
+                    }
+                }
+
+                val labourPayer = flow.workDivisionRules[StandardWorkRuleCategory.LABOUR] ?: WorkExpensePayer.PARTNER
+                val syncedLabourRule = if (flow.labourRule.respTypeEnum != ResponsibilityType.UNCONFIGURED) {
+                    flow.labourRule
+                } else {
+                    when (labourPayer) {
+                        WorkExpensePayer.OWNER -> LabourResponsibilityRule(ResponsibilityType.OWNER_FULL.name, 100.0, 0.0)
+                        WorkExpensePayer.PARTNER -> LabourResponsibilityRule(ResponsibilityType.PARTNER_FULL.name, 0.0, 100.0)
+                        WorkExpensePayer.BOTH -> LabourResponsibilityRule(ResponsibilityType.SHARED_PERCENTAGE.name, ownerProfitPct, partnerProfitPct)
+                    }
+                }
+
+                val workDivisionMap = flow.workDivisionRules.entries.associate { it.key.code to it.value.name }
+                val cleanedCustomRules = flow.customWorkRules
+                    .filter { it.title.isNotBlank() }
+                    .map { it.copy(title = it.title.trim().uppercase()) }
+
                 val assignment = PartnerAssignment(
+                    id = flow.editingAssignmentId ?: "",
                     ownerId = uid,
                     farmId = farm.id,
                     partnerId = partner.id,
@@ -720,8 +905,10 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 val agreement = BataiAgreement(
+                    id = flow.editingAgreementId ?: "",
                     ownerId = uid,
                     farmId = farm.id,
+                    assignmentId = flow.editingAssignmentId ?: "",
                     partnerId = partner.id,
                     partnerName = partner.name,
                     scope = flow.scope.name,
@@ -730,25 +917,38 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
                     effectiveEndDateMillis = flow.endDateMillis,
                     status = AgreementStatus.ACTIVE.name,
                     profitSharingMethod = flow.profitSharingMethod.name,
-                    ownerProfitPercentage = flow.ownerProfitDouble,
-                    partnerProfitPercentage = flow.partnerProfitDouble,
-                    expenseRules = flow.expenseRules.values.toList(),
-                    labourRule = flow.labourRule,
+                    ownerProfitPercentage = ownerProfitPct,
+                    partnerProfitPercentage = partnerProfitPct,
+                    expenseRules = syncedExpenseRules,
+                    labourRule = syncedLabourRule,
+                    workDivisionRules = workDivisionMap,
+                    customWorkRules = cleanedCustomRules,
                     notes = flow.notes.trim()
                 )
 
-                bataiRepo.createAssignmentWithAgreement(
-                    ownerId = uid,
-                    assignment = assignment,
-                    agreement = agreement
-                )
+                if (!flow.editingAgreementId.isNullOrBlank()) {
+                    bataiRepo.updateAssignmentWithAgreement(
+                        ownerId = uid,
+                        assignmentId = flow.editingAssignmentId ?: "",
+                        agreementId = flow.editingAgreementId,
+                        assignment = assignment,
+                        agreement = agreement
+                    )
+                    _successMessage.value = "Batai agreement for '${farm.farmName}' updated successfully!"
+                } else {
+                    bataiRepo.createAssignmentWithAgreement(
+                        ownerId = uid,
+                        assignment = assignment,
+                        agreement = agreement
+                    )
+                    _successMessage.value = "Batai agreement for '${farm.farmName}' with partner '${partner.name}' successfully activated!"
+                }
 
-                _successMessage.value = "Batai agreement for '${farm.farmName}' with partner '${partner.name}' successfully activated!"
                 _createFlow.value = CreateAgreementFlowState()
                 _currentTab.value = BataiTab.AGREEMENTS
             } catch (e: Exception) {
-                Log.e("BataiViewModel", "Failed to activate agreement", e)
-                _errorMessage.value = e.localizedMessage ?: "Failed to activate agreement"
+                Log.e("BataiViewModel", "Failed to save agreement", e)
+                _errorMessage.value = e.localizedMessage ?: "Failed to save agreement"
                 _createFlow.update { it.copy(isSubmitting = false, validationError = e.localizedMessage) }
             } finally {
                 _isActionLoading.value = false

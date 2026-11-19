@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Handshake
@@ -95,6 +96,7 @@ import com.example.ui.theme.EmeraldTrackDark
 import com.example.ui.theme.StatusErrorBgDark
 import com.example.ui.theme.StatusErrorBorderDark
 import com.example.ui.theme.StatusErrorTextDark
+import com.example.ui.debug.DebugInfoScreen
 import com.example.ui.theme.StatusSuccessBgDark
 import com.example.ui.theme.StatusSuccessBorderDark
 import com.example.ui.theme.StatusSuccessTextDark
@@ -126,6 +128,15 @@ fun AuthScreen(
     val focusManager = LocalFocusManager.current
     val strings = state.strings
     val isMarathi = state.language == AppLanguage.MARATHI
+    var showDebugInfo by remember { mutableStateOf(false) }
+
+    if (showDebugInfo) {
+        DebugInfoScreen(
+            authState = state,
+            onBackClick = { showDebugInfo = false }
+        )
+        return
+    }
 
     val resolvedError = state.errorMessageRes?.let { stringResource(id = it) } ?: state.errorMessage
     val resolvedSuccess = state.successMessageRes?.let { stringResource(id = it) } ?: state.successMessage
@@ -140,7 +151,8 @@ fun AuthScreen(
         topBar = {
             AuthTopBar(
                 currentLanguage = state.language,
-                onToggleLanguage = onToggleLanguage
+                onToggleLanguage = onToggleLanguage,
+                onOpenDebugInfo = { showDebugInfo = true }
             )
         }
     ) { innerPadding ->
@@ -287,18 +299,52 @@ fun AuthScreen(
                     }
                 }
 
-                // Compact Footer
-                Text(
-                    text = if (isMarathi) {
-                        "माझी शेती • सुरक्षित क्लाउड आणि ऑफलाईन शेती व्यवस्थापन"
-                    } else {
-                        "SmartKrushi • Secure Cloud & Offline Agriculture Management"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                // Compact Footer + Firebase Debug Info button
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
+                ) {
+                    Text(
+                        text = if (isMarathi) {
+                            "माझी शेती • सुरक्षित क्लाउड आणि ऑफलाईन शेती व्यवस्थापन"
+                        } else {
+                            "SmartKrushi • Secure Cloud & Offline Agriculture Management"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = EmeraldSurface,
+                        border = BorderStroke(1.dp, EmeraldOutline),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { showDebugInfo = true }
+                            .testTag("open_debug_info_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BugReport,
+                                contentDescription = "Firebase Debug Info",
+                                tint = EmeraldMintAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (isMarathi) "फायरबेस डीबग माहिती (Debug Info)" else "Firebase & APK Debug Info",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldMintAccent
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -348,7 +394,8 @@ fun AuthScreen(
 @Composable
 private fun AuthTopBar(
     currentLanguage: AppLanguage,
-    onToggleLanguage: (AppLanguage) -> Unit
+    onToggleLanguage: (AppLanguage) -> Unit,
+    onOpenDebugInfo: () -> Unit = {}
 ) {
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -390,27 +437,46 @@ private fun AuthTopBar(
                 )
             }
 
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = EmeraldSurface,
-                border = BorderStroke(1.dp, EmeraldOutline)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                IconButton(
+                    onClick = onOpenDebugInfo,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .testTag("auth_topbar_debug_button")
                 ) {
-                    LanguageChip(
-                        title = "EN",
-                        isSelected = currentLanguage == AppLanguage.ENGLISH,
-                        testTag = "language_toggle_en",
-                        onClick = { onToggleLanguage(AppLanguage.ENGLISH) }
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = "Firebase Debug Info",
+                        tint = EmeraldMintAccent,
+                        modifier = Modifier.size(18.dp)
                     )
-                    LanguageChip(
-                        title = "मराठी",
-                        isSelected = currentLanguage == AppLanguage.MARATHI,
-                        testTag = "language_toggle_mr",
-                        onClick = { onToggleLanguage(AppLanguage.MARATHI) }
-                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = EmeraldSurface,
+                    border = BorderStroke(1.dp, EmeraldOutline)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LanguageChip(
+                            title = "EN",
+                            isSelected = currentLanguage == AppLanguage.ENGLISH,
+                            testTag = "language_toggle_en",
+                            onClick = { onToggleLanguage(AppLanguage.ENGLISH) }
+                        )
+                        LanguageChip(
+                            title = "मराठी",
+                            isSelected = currentLanguage == AppLanguage.MARATHI,
+                            testTag = "language_toggle_mr",
+                            onClick = { onToggleLanguage(AppLanguage.MARATHI) }
+                        )
+                    }
                 }
             }
         }
@@ -493,9 +559,9 @@ private fun AuthBrandHeader(
 
         Text(
             text = if (isRegister) {
-                if (isMarathi) "तुमच्या शेतीचे संपूर्ण नियोजन, खर्च आणि बटाई हिशोब एकाच ठिकाणी" else "Set up your farm profile, security PIN, and account configuration"
+                if (isMarathi) "तुमच्या शेतीचे संपूर्ण नियोजन, खर्च आणि बटाई हिशोब एकाच ठिकाणी" else "Set up your farm profile and 6-digit security PIN"
             } else {
-                if (isMarathi) "तुमचा १०-अंकी मोबाईल नंबर आणि ४-अंकी सुरक्षा पिन टाकून प्रवेश करा" else "Sign in with your 10-digit mobile number and 4-digit security PIN"
+                if (isMarathi) "तुमचा १०-अंकी मोबाईल नंबर आणि ६-अंकी सुरक्षा पिन टाकून प्रवेश करा" else "Sign in with your 10-digit mobile number and 6-digit security PIN"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = EmeraldSecondaryText,
@@ -692,7 +758,7 @@ private fun LoginScreenCard(
                 value = state.loginPinInput,
                 onValueChange = onLoginPinChange,
                 label = { Text(stringResource(id = R.string.security_pin_label)) },
-                placeholder = { Text("••••") },
+                placeholder = { Text("••••••") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Lock,
@@ -866,7 +932,6 @@ private fun RegisterScreenCard(
     val focusManager = LocalFocusManager.current
     var pinVisible by remember { mutableStateOf(false) }
     var confirmPinVisible by remember { mutableStateOf(false) }
-    var selectedRole by remember { mutableStateOf("OWNER") }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -968,13 +1033,13 @@ private fun RegisterScreenCard(
         NumberedFormSection(
             number = 2,
             title = if (isMarathi) "खाते सुरक्षा (Account Security)" else "Account Security",
-            description = if (isMarathi) "४-अंकी सुरक्षा पिन सेट करा आणि पुष्टी करा" else "Create and confirm your 4-digit security PIN"
+            description = if (isMarathi) "६-अंकी सुरक्षा पिन सेट करा आणि पुष्टी करा" else "Create and confirm your 6-digit security PIN"
         ) {
             OutlinedTextField(
                 value = state.regPinInput,
                 onValueChange = onRegPinChange,
                 label = { Text(stringResource(id = R.string.security_pin_label)) },
-                placeholder = { Text("••••") },
+                placeholder = { Text("••••••") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Lock,
@@ -1027,7 +1092,7 @@ private fun RegisterScreenCard(
                 value = state.regConfirmPinInput,
                 onValueChange = onRegConfirmPinChange,
                 label = { Text(stringResource(id = R.string.confirm_pin_label)) },
-                placeholder = { Text("••••") },
+                placeholder = { Text("••••••") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Security,
@@ -1072,95 +1137,6 @@ private fun RegisterScreenCard(
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 )
             )
-        }
-
-        // ====================================================================
-        // 03 — Account Configuration
-        // ====================================================================
-        NumberedFormSection(
-            number = 3,
-            title = if (isMarathi) "खाते स्वरूप (Account Configuration)" else "Account Configuration",
-            description = if (isMarathi) "तुमचे गाव आणि भूमिका निवडा" else "Select your village location and primary role"
-        ) {
-            OutlinedTextField(
-                value = state.regVillageInput,
-                onValueChange = onRegVillageChange,
-                label = { Text(stringResource(id = R.string.farmer_village_label)) },
-                placeholder = { Text(strings.villageHint) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                ),
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("reg_village_input"),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                )
-            )
-
-            Text(
-                text = if (isMarathi) "तुमची भूमिका (Role)" else "Account Role",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val roles = listOf(
-                    Triple("OWNER", if (isMarathi) "शेतमालक (Owner)" else "Farm Owner", Icons.Default.Eco),
-                    Triple("PARTNER", if (isMarathi) "बटाई भागीदार" else "Batai Partner", Icons.Default.Handshake)
-                )
-                roles.forEach { (roleCode, label, icon) ->
-                    val isSelected = selectedRole == roleCode
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { selectedRole = roleCode },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
         }
 
         // Submit & Switch to Login Card

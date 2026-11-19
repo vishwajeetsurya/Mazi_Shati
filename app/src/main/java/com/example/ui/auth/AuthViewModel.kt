@@ -81,8 +81,43 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         FirebaseAuth.getInstance()
     }
 
-    private val _uiState = MutableStateFlow(AuthUiState())
+    private val _uiState = MutableStateFlow(buildInitialAuthState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
+
+    private fun buildInitialAuthState(): AuthUiState {
+        val profile = repository.userProfile.value
+        val currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
+        return if (currentUser != null) {
+            val emailPhone = currentUser.email
+                ?.substringBefore("@")
+                ?.filter { it.isDigit() }
+                ?.takeLast(10)
+                .orEmpty()
+            val displayNamePart = currentUser.displayName?.split("|")?.getOrNull(0)?.takeIf { it.isNotBlank() }
+            AuthUiState(
+                isAuthenticated = true,
+                isRegistered = true,
+                isLoading = false,
+                registeredFarmerName = profile.farmerName.ifBlank { displayNamePart ?: "Farmer" },
+                registeredPhone = profile.phoneNumber.ifBlank { emailPhone },
+                registeredVillage = profile.village,
+                loginPhoneInput = profile.phoneNumber.ifBlank { emailPhone },
+                language = profile.language,
+                themeMode = profile.themeMode
+            )
+        } else {
+            AuthUiState(
+                isAuthenticated = false,
+                isRegistered = profile.isRegistered,
+                registeredFarmerName = profile.farmerName,
+                registeredPhone = profile.phoneNumber,
+                registeredVillage = profile.village,
+                loginPhoneInput = profile.phoneNumber,
+                language = profile.language,
+                themeMode = profile.themeMode
+            )
+        }
+    }
 
     init {
         repository.userProfile.onEach { profile ->
@@ -94,10 +129,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         current.selectedTab
                     },
-                    isRegistered = profile.isRegistered,
-                    registeredFarmerName = profile.farmerName,
-                    registeredPhone = profile.phoneNumber,
-                    registeredVillage = profile.village,
+                    isRegistered = profile.isRegistered || current.isRegistered,
+                    registeredFarmerName = profile.farmerName.ifBlank { current.registeredFarmerName },
+                    registeredPhone = profile.phoneNumber.ifBlank { current.registeredPhone },
+                    registeredVillage = profile.village.ifBlank { current.registeredVillage },
                     loginPhoneInput = if (current.loginPhoneInput.isEmpty() && profile.phoneNumber.isNotEmpty()) {
                         profile.phoneNumber
                     } else {
@@ -109,15 +144,13 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             }
         }.launchIn(viewModelScope)
 
-        // App Launch Check: If a Firebase user session is active, query `/users/{userId}`.
-        // If the document exists (or Firebase Auth session is active), load profile and route to dashboard.
+        // App Launch Check: If a Firebase user session is active, refresh `/users/{userId}` silently in background
+        // while keeping isAuthenticated = true so the Login screen never flashes.
         checkExistingSessionAndLoadProfile()
     }
 
     /**
-     * Queries `/users/{userId}` on app launch.
-     * Even if app data was cleared or Firestore document needs recovery from FirebaseAuth displayName,
-     * restores local state and routes directly to Dashboard.
+     * Refreshes `/users/{userId}` on app launch in the background while keeping logged-in users directly on Dashboard.
      */
     fun checkExistingSessionAndLoadProfile() {
         val currentUser = try {
@@ -132,7 +165,24 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             ?.takeLast(10)
             .orEmpty()
 
-        _uiState.update { it.copy(isLoading = true) }
+        val displayParts = currentUser.displayName?.split("|") ?: emptyList()
+        val immediateName = repository.userProfile.value.farmerName.ifBlank {
+            displayParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "Farmer"
+        }
+        val immediatePhone = repository.userProfile.value.phoneNumber.ifBlank { emailPhone }
+
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isRegistered = true,
+                isAuthenticated = true,
+                registeredFarmerName = immediateName,
+                registeredPhone = immediatePhone,
+                errorMessageRes = null,
+                errorMessage = null
+            )
+        }
+
         viewModelScope.launch {
             val cloudProfile = repository.fetchProfileFromFirestore(
                 userId = currentUser.uid,
@@ -152,8 +202,6 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } else {
-                // Recover from FirebaseAuth displayName ("Name|Village") if Firestore doc wasn't found yet
-                val displayParts = currentUser.displayName?.split("|") ?: emptyList()
                 val recoveredName = displayParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "Farmer"
                 val recoveredVillage = displayParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: ""
                 repository.applyCloudProfile(
@@ -266,7 +314,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
         val name = current.regFarmerNameInput.trim()
         val phone = current.regPhoneInput.trim()
-        val village = current.regVillageInput.trim()
+        val village = ""
         val pin = current.regPinInput.trim()
         val confirmPin = current.regConfirmPinInput.trim()
 
@@ -286,7 +334,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             hasError = true
         }
 
-        if (pin.length !in 4..6) {
+        if (pin.length != 6) {
             pinErrRes = R.string.err_invalid_pin
             hasError = true
         }
@@ -325,32 +373,6 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val uid = user?.uid?.takeIf { it.isNotBlank() }
                     ?: throw IllegalStateException("Firebase Authentication did not return a valid user UID.")
 
-                try {
-                    val profileUpdates = UserProfileChangeRequest.Builder()
-                        .setDisplayName("$name|$village")
-                        .build()
-                    user.updateProfile(profileUpdates).await()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Optional displayName update skipped: ${e.message}")
-                }
-
-                val db = SmartKrushiApp.getFirestoreInstance(appContext)
-                val userDocData = hashMapOf<String, Any>(
-                    "uid" to uid,
-                    "farmerName" to name,
-                    "phoneNumber" to phone,
-                    "village" to village,
-                    "pseudoEmail" to email,
-                    "language" to current.language.code,
-                    "themeMode" to current.themeMode.code,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                db.collection(UserPreferencesRepository.USERS_COLLECTION)
-                    .document(uid)
-                    .set(userDocData, SetOptions.merge())
-                    .await()
-
                 repository.saveRegistration(
                     farmerName = name,
                     phoneNumber = phone,
@@ -374,6 +396,39 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         errorMessage = null,
                         successMessageRes = R.string.msg_registration_success
                     )
+                }
+
+                // Run displayName update and Firestore `/users/{uid}` sync in background without blocking Dashboard navigation
+                viewModelScope.launch {
+                    try {
+                        val profileUpdates = UserProfileChangeRequest.Builder()
+                            .setDisplayName(name)
+                            .build()
+                        user.updateProfile(profileUpdates).await()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Optional displayName update skipped: ${e.message}")
+                    }
+                    try {
+                        val db = SmartKrushiApp.getFirestoreInstance(appContext)
+                        val userDocData = hashMapOf<String, Any>(
+                            "uid" to uid,
+                            "farmerName" to name,
+                            "phoneNumber" to phone,
+                            "village" to village,
+                            "role" to "OWNER",
+                            "pseudoEmail" to email,
+                            "language" to current.language.code,
+                            "themeMode" to current.themeMode.code,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                        db.collection(UserPreferencesRepository.USERS_COLLECTION)
+                            .document(uid)
+                            .set(userDocData, SetOptions.merge())
+                            .await()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Background user profile sync failed: ${e.message}")
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase registration failed for $phone", e)
@@ -435,7 +490,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             hasError = true
         }
 
-        if (pin.length !in 4..6) {
+        if (pin.length != 6) {
             pinErrRes = R.string.err_invalid_pin
             hasError = true
         }
@@ -467,59 +522,74 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val uid = user?.uid?.takeIf { it.isNotBlank() }
                     ?: throw IllegalStateException("Firebase Authentication did not return a valid user UID.")
 
-                val db = SmartKrushiApp.getFirestoreInstance(appContext)
-                val userDocRef = db.collection(UserPreferencesRepository.USERS_COLLECTION).document(uid)
-                val snapshot = userDocRef.get().await()
-
-                val cloudProfile = if (snapshot.exists()) {
-                    repository.fetchProfileFromFirestore(userId = uid, fallbackPhone = phone)
-                } else {
-                    null
-                }
-
                 val displayParts = user.displayName?.split("|") ?: emptyList()
-                val resolvedName = cloudProfile?.farmerName?.takeIf { it.isNotBlank() }
+                val localProfile = repository.userProfile.value
+                val immediateName = localProfile.farmerName.takeIf { it.isNotBlank() && localProfile.phoneNumber == phone }
                     ?: displayParts.getOrNull(0)?.takeIf { it.isNotBlank() }
                     ?: "Farmer ($phone)"
-                val resolvedVillage = cloudProfile?.village?.takeIf { it.isNotBlank() }
+                val immediateVillage = localProfile.village.takeIf { it.isNotBlank() && localProfile.phoneNumber == phone }
                     ?: displayParts.getOrNull(1)?.takeIf { it.isNotBlank() }
                     ?: ""
 
-                if (!snapshot.exists()) {
-                    val userDocData = hashMapOf<String, Any>(
-                        "uid" to uid,
-                        "farmerName" to resolvedName,
-                        "phoneNumber" to phone,
-                        "village" to resolvedVillage,
-                        "pseudoEmail" to email,
-                        "language" to current.language.code,
-                        "themeMode" to current.themeMode.code,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                    userDocRef.set(userDocData, SetOptions.merge()).await()
-                }
-
                 repository.saveRegistration(
-                    farmerName = resolvedName,
+                    farmerName = immediateName,
                     phoneNumber = phone,
-                    village = resolvedVillage,
+                    village = immediateVillage,
                     pin = pin,
                     uid = uid
                 )
 
+                // Immediately transition to Dashboard once FirebaseAuth succeeds
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isRegistered = true,
                         isAuthenticated = true,
-                        registeredFarmerName = resolvedName,
+                        registeredFarmerName = immediateName,
                         registeredPhone = phone,
-                        registeredVillage = resolvedVillage,
+                        registeredVillage = immediateVillage,
                         loginPinInput = "",
                         errorMessageRes = null,
                         errorMessage = null
                     )
+                }
+
+                // Sync `/users/{uid}` in Firestore in the background
+                viewModelScope.launch {
+                    try {
+                        val db = SmartKrushiApp.getFirestoreInstance(appContext)
+                        val userDocRef = db.collection(UserPreferencesRepository.USERS_COLLECTION).document(uid)
+                        val snapshot = userDocRef.get().await()
+
+                        if (snapshot.exists()) {
+                            val cloudProfile = repository.fetchProfileFromFirestore(userId = uid, fallbackPhone = phone)
+                            if (cloudProfile != null) {
+                                _uiState.update {
+                                    it.copy(
+                                        registeredFarmerName = cloudProfile.farmerName.ifBlank { immediateName },
+                                        registeredPhone = cloudProfile.phoneNumber.ifBlank { phone },
+                                        registeredVillage = cloudProfile.village
+                                    )
+                                }
+                            }
+                        } else {
+                            val userDocData = hashMapOf<String, Any>(
+                                "uid" to uid,
+                                "farmerName" to immediateName,
+                                "phoneNumber" to phone,
+                                "village" to immediateVillage,
+                                "role" to "OWNER",
+                                "pseudoEmail" to email,
+                                "language" to current.language.code,
+                                "themeMode" to current.themeMode.code,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                            userDocRef.set(userDocData, SetOptions.merge()).await()
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Background Firestore profile sync after login failed: ${e.message}")
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase login failed for $phone", e)

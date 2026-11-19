@@ -18,7 +18,7 @@
     <string name="farmer_name_label">शेतकऱ्याचे संपूर्ण नाव</string>
     <string name="farmer_phone_label">मोबाईल नंबर</string>
     <string name="farmer_village_label">गाव आणि तालुका</string>
-    <string name="security_pin_label">४-अंकी सुरक्षा पिन</string>
+    <string name="security_pin_label">६-अंकी सुरक्षा पिन</string>
     <string name="confirm_pin_label">पिन पुन्हा टाका (खात्री करा)</string>
     <string name="login_button">लॉगिन करा</string>
     <string name="register_button">खाते तयार करा</string>
@@ -27,7 +27,7 @@
     <string name="continue_with_google">Google ने नोंदणी करा</string>
     <string name="err_enter_full_name">कृपया तुमचे संपूर्ण नाव टाका.</string>
     <string name="err_invalid_phone">कृपया वैध १०-अंकी मोबाईल नंबर टाका.</string>
-    <string name="err_invalid_pin">कृपया ४-अंकी सुरक्षा पिन टाका.</string>
+    <string name="err_invalid_pin">कृपया ६-अंकी सुरक्षा पिन टाका.</string>
     <string name="err_pin_mismatch">पिन जुळत नाही! कृपया खात्री करा.</string>
     <string name="err_fill_all_fields">कृपया अधोरेखित केलेली माहिती तपासा.</string>
     <string name="err_no_account_found">या नंबरवर कोणतेही खाते आढळले नाही. कृपया नवीन नोंदणी करा.</string>

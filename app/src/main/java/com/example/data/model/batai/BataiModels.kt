@@ -222,6 +222,75 @@ data class LabourResponsibilityRule(
 }
 
 /**
+ * Work Division Rules Payer (3-way toggle: OWNER | PARTNER | BOTH)
+ * OWNER = 100% Owner pays
+ * PARTNER = 100% Bataidar pays
+ * BOTH = Shared according to agreement's share percentage (e.g., 50/50)
+ */
+enum class WorkExpensePayer(val code: String, val labelEn: String, val labelMr: String) {
+    OWNER("OWNER", "OWNER", "मालक (OWNER)"),
+    PARTNER("PARTNER", "PARTNER", "बटाईदार (PARTNER)"),
+    BOTH("BOTH", "BOTH", "दोघे (BOTH)");
+
+    companion object {
+        fun fromString(value: String?): WorkExpensePayer =
+            values().firstOrNull { it.name.equals(value, ignoreCase = true) || it.code.equals(value, ignoreCase = true) }
+                ?: BOTH
+    }
+}
+
+/**
+ * 15 Standard Agricultural Work Categories for Work Division Rules & Add Expense Activity Grid
+ */
+enum class StandardWorkRuleCategory(
+    val code: String,
+    val emoji: String,
+    val titleEn: String,
+    val titleMr: String,
+    val legacyWorkCategory: ExpenseWorkCategory,
+    val defaultPayer: WorkExpensePayer = WorkExpensePayer.BOTH
+) {
+    PLOUGH("PLOUGH", "🚜", "PLOUGH", "नांगरणी (PLOUGH)", ExpenseWorkCategory.LAND_PREPARATION, WorkExpensePayer.OWNER),
+    TRACTOR_PALLI("TRACTOR_PALLI", "🚜", "TRACTOR PALLI", "ट्रॅक्टर पाळी", ExpenseWorkCategory.LAND_PREPARATION, WorkExpensePayer.OWNER),
+    ROTAVATOR("ROTAVATOR", "🚜", "ROTAVATOR", "रोटाव्हेटर", ExpenseWorkCategory.LAND_PREPARATION, WorkExpensePayer.OWNER),
+    CULTIVATOR("CULTIVATOR", "🚜", "CULTIVATOR", "कल्टिव्हेटर", ExpenseWorkCategory.LAND_PREPARATION, WorkExpensePayer.BOTH),
+    WEED_REMOVE("WEED_REMOVE", "🌱", "WEED REMOVE", "तण काढणे / निंदणी", ExpenseWorkCategory.HERBICIDE, WorkExpensePayer.PARTNER),
+    SEEDS("SEEDS", "🌾", "SEEDS", "बियाणे", ExpenseWorkCategory.SEEDS, WorkExpensePayer.BOTH),
+    SOWING("SOWING", "🚜", "SOWING", "पेरणी", ExpenseWorkCategory.LAND_PREPARATION, WorkExpensePayer.BOTH),
+    IRRIGATION("IRRIGATION", "💧", "IRRIGATION", "पाणी व्यवस्थापन", ExpenseWorkCategory.IRRIGATION, WorkExpensePayer.PARTNER),
+    SPRAYING("SPRAYING", "🎽", "SPRAYING", "फवारणी", ExpenseWorkCategory.INSECTICIDE_FUNGICIDE, WorkExpensePayer.BOTH),
+    FERTILIZER("FERTILIZER", "🧪", "FERTILIZER", "खते", ExpenseWorkCategory.FERTILIZER, WorkExpensePayer.BOTH),
+    TRACTOR("TRACTOR", "🚜", "TRACTOR", "ट्रॅक्टर काम", ExpenseWorkCategory.MACHINERY_FUEL, WorkExpensePayer.BOTH),
+    HARVESTING("HARVESTING", "🌾", "HARVESTING", "काढणी व मळणी", ExpenseWorkCategory.HARVESTING, WorkExpensePayer.BOTH),
+    LABOUR("LABOUR", "👷", "LABOUR", "मजुरी", ExpenseWorkCategory.LABOUR, WorkExpensePayer.PARTNER),
+    TRANSPORT("TRANSPORT", "🚛", "TRANSPORT", "वाहतूक", ExpenseWorkCategory.TRANSPORT, WorkExpensePayer.BOTH),
+    ELECTRICITY("ELECTRICITY", "⚡", "ELECTRICITY", "वीज बिल", ExpenseWorkCategory.IRRIGATION, WorkExpensePayer.OWNER);
+
+    companion object {
+        fun fromCode(code: String?): StandardWorkRuleCategory? =
+            values().firstOrNull {
+                it.code.equals(code, ignoreCase = true) ||
+                    it.titleEn.equals(code, ignoreCase = true)
+            }
+
+        fun defaultRulesMap(): Map<StandardWorkRuleCategory, WorkExpensePayer> =
+            values().associateWith { it.defaultPayer }
+    }
+}
+
+/**
+ * Dynamic Custom Work Rule for Batai Agreements (e.g., "BAGGS FOR STORAGES", "TADPATRI", "COTTEN COLLECTION")
+ */
+@IgnoreExtraProperties
+data class CustomWorkRule(
+    val id: String = "",
+    val title: String = "",
+    val payer: String = WorkExpensePayer.BOTH.name
+) {
+    @get:Exclude val payerEnum: WorkExpensePayer get() = WorkExpensePayer.fromString(payer)
+}
+
+/**
  * Section D: Batai Agreement Record
  */
 @IgnoreExtraProperties
@@ -242,6 +311,8 @@ data class BataiAgreement(
     val partnerProfitPercentage: Double = 50.0,
     val expenseRules: List<ExpenseResponsibilityRule> = emptyList(),
     val labourRule: LabourResponsibilityRule = LabourResponsibilityRule(),
+    val workDivisionRules: Map<String, String> = emptyMap(),
+    val customWorkRules: List<CustomWorkRule> = emptyList(),
     val notes: String = "",
     @get:PropertyName("isArchived") @field:PropertyName("isArchived") val isArchived: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -274,8 +345,68 @@ data class BataiAgreement(
     }
 
     fun getRuleForCategory(category: ExpenseWorkCategory): ExpenseResponsibilityRule {
-        return expenseRules.firstOrNull { it.category == category.code }
-            ?: ExpenseResponsibilityRule(category = category.code, responsibilityType = ResponsibilityType.UNCONFIGURED.name)
+        val explicit = expenseRules.firstOrNull { it.category == category.code }
+        if (explicit != null && explicit.respTypeEnum != ResponsibilityType.UNCONFIGURED) {
+            return explicit
+        }
+        // Fallback to workDivisionRules if mapped
+        val matchingWorkCat = StandardWorkRuleCategory.values().firstOrNull { it.legacyWorkCategory == category }
+        val payerCode = matchingWorkCat?.let { workDivisionRules[it.code] }
+        if (payerCode != null) {
+            return payerToResponsibilityRule(category.code, WorkExpensePayer.fromString(payerCode))
+        }
+        return explicit ?: ExpenseResponsibilityRule(category = category.code, responsibilityType = ResponsibilityType.UNCONFIGURED.name)
+    }
+
+    fun resolvePayerForActivity(activityCodeOrTitle: String): WorkExpensePayer? {
+        if (activityCodeOrTitle.isBlank()) return null
+        val direct = workDivisionRules[activityCodeOrTitle.uppercase()]
+            ?: workDivisionRules.entries.firstOrNull { it.key.equals(activityCodeOrTitle, ignoreCase = true) }?.value
+        if (direct != null) return WorkExpensePayer.fromString(direct)
+
+        val customMatch = customWorkRules.firstOrNull {
+            it.id.equals(activityCodeOrTitle, ignoreCase = true) ||
+                it.title.equals(activityCodeOrTitle, ignoreCase = true)
+        }
+        if (customMatch != null) return customMatch.payerEnum
+
+        val stdCat = StandardWorkRuleCategory.fromCode(activityCodeOrTitle)
+        if (stdCat != null) {
+            val rule = expenseRules.firstOrNull { it.category == stdCat.legacyWorkCategory.code }
+            if (rule != null && rule.respTypeEnum != ResponsibilityType.UNCONFIGURED) {
+                return when (rule.respTypeEnum) {
+                    ResponsibilityType.OWNER_FULL -> WorkExpensePayer.OWNER
+                    ResponsibilityType.PARTNER_FULL -> WorkExpensePayer.PARTNER
+                    ResponsibilityType.SHARED_PERCENTAGE -> WorkExpensePayer.BOTH
+                    ResponsibilityType.UNCONFIGURED -> null
+                }
+            }
+            return stdCat.defaultPayer
+        }
+        return null
+    }
+
+    fun payerToResponsibilityRule(categoryCode: String, payer: WorkExpensePayer): ExpenseResponsibilityRule {
+        return when (payer) {
+            WorkExpensePayer.OWNER -> ExpenseResponsibilityRule(
+                category = categoryCode,
+                responsibilityType = ResponsibilityType.OWNER_FULL.name,
+                ownerPercentage = 100.0,
+                partnerPercentage = 0.0
+            )
+            WorkExpensePayer.PARTNER -> ExpenseResponsibilityRule(
+                category = categoryCode,
+                responsibilityType = ResponsibilityType.PARTNER_FULL.name,
+                ownerPercentage = 0.0,
+                partnerPercentage = 100.0
+            )
+            WorkExpensePayer.BOTH -> ExpenseResponsibilityRule(
+                category = categoryCode,
+                responsibilityType = ResponsibilityType.SHARED_PERCENTAGE.name,
+                ownerPercentage = ownerProfitPercentage,
+                partnerPercentage = partnerProfitPercentage
+            )
+        }
     }
 }
 

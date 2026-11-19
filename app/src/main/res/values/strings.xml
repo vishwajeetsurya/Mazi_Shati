@@ -18,7 +18,7 @@
     <string name="farmer_name_label">Farmer\'s Full Name</string>
     <string name="farmer_phone_label">Mobile Number</string>
     <string name="farmer_village_label">Village &amp; Taluka</string>
-    <string name="security_pin_label">4-Digit Security PIN</string>
+    <string name="security_pin_label">6-Digit Security PIN</string>
     <string name="confirm_pin_label">Confirm Security PIN</string>
     <string name="login_button">Log In</string>
     <string name="register_button">Create Account</string>
@@ -28,7 +28,7 @@
     <string name="err_enter_full_name">Please enter your full name.</string>
     <string name="err_invalid_phone">Please enter a valid 10-digit mobile number.</string>
     <string name="err_phone_already_registered">This mobile number is already registered. Please log in with your PIN.</string>
-    <string name="err_invalid_pin">Please enter a 4-digit security PIN.</string>
+    <string name="err_invalid_pin">Please enter a 6-digit security PIN.</string>
     <string name="err_pin_mismatch">PINs do not match. Please verify.</string>
     <string name="err_fill_all_fields">Please correct the highlighted fields.</string>
     <string name="err_no_account_found">No account found with this phone number. Please create an account.</string>
@@ -228,4 +228,8 @@
     <string name="report_share_chooser_title">Share Season Report</string>
     <string name="report_pdf_chooser_title">Share Certified PDF Report</string>
     <string name="report_pdf_error_prefix">Error exporting PDF:</string>
+
+    <!-- Cloudinary Unsigned Upload Config (configure in strings.xml or Cloudinary Console) -->
+    <string name="cloudinary_cloud_name" translatable="false"></string>
+    <string name="cloudinary_upload_preset" translatable="false"></string>
 </resources>

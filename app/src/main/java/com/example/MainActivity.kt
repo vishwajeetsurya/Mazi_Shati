@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Agriculture
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Eco
@@ -90,6 +91,7 @@ import com.example.ui.components.StandardTonalCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.dashboard.DashboardViewModel
+import com.example.ui.debug.DebugInfoScreen
 import com.example.ui.expense.ExpenseIncomeScreen
 import com.example.ui.expense.ExpenseIncomeViewModel
 import com.example.ui.farm.FarmCropScreen
@@ -153,6 +155,7 @@ object AppRoutes {
     const val FARM_ORGANIZER = "farm_organizer"
     const val FARM_DOCUMENTS = "farm_documents"
     const val FARM_ACTIVITY_TEMPLATES = "farm_activity_templates"
+    const val DEBUG_INFO = "debug_info"
     const val MORE = "more"
 }
 
@@ -218,8 +221,8 @@ class MainActivity : ComponentActivity() {
     private val farmDocumentsViewModel: FarmDocumentsViewModel by viewModels()
 
     override fun attachBaseContext(newBase: Context) {
-        val prefs = newBase.getSharedPreferences("smart_krushi_user_prefs", Context.MODE_PRIVATE)
-        val savedLanguageCode = prefs.getString("key_language", AppLanguage.MARATHI.code) ?: AppLanguage.MARATHI.code
+        val prefs = newBase.getSharedPreferences("smartkrushi_farmer_prefs", Context.MODE_PRIVATE)
+        val savedLanguageCode = prefs.getString("key_language", AppLanguage.ENGLISH.code) ?: AppLanguage.ENGLISH.code
         val language = AppLanguage.fromCode(savedLanguageCode)
         super.attachBaseContext(updateLocaleContext(newBase, language))
     }
@@ -294,10 +297,9 @@ class MainActivity : ComponentActivity() {
                             if (currentRoute == route) return
                             navController.navigate(route) {
                                 popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                                    inclusive = false
                                 }
                                 launchSingleTop = true
-                                restoreState = true
                             }
                         }
 
@@ -381,6 +383,9 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onNavigateToDocuments = {
                                             navController.navigate(AppRoutes.FARM_DOCUMENTS) { launchSingleTop = true }
+                                        },
+                                        onNavigateToDebugInfo = {
+                                            navController.navigate(AppRoutes.DEBUG_INFO) { launchSingleTop = true }
                                         },
                                         onSyncClick = dashboardViewModel::syncToFirestore,
                                         onToggleLanguage = authViewModel::toggleLanguage,
@@ -485,6 +490,13 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
+                                composable(AppRoutes.DEBUG_INFO) {
+                                    DebugInfoScreen(
+                                        authState = authUiState,
+                                        onBackClick = { navController.popBackStack() }
+                                    )
+                                }
+
                                 composable(AppRoutes.MORE) {
                                     MoreToolsScreen(
                                         authState = authUiState,
@@ -530,7 +542,7 @@ private fun MoreToolsScreen(
     val strings = authState.strings
     val farmerName = authState.registeredFarmerName.ifBlank { if (isMarathi) "शेतकरी मित्र" else "Farmer" }
     val phone = authState.registeredPhone.ifBlank { "9876543210" }
-    val village = authState.registeredVillage.ifBlank { if (isMarathi) "महाराष्ट्र" else "Maharashtra" }
+    val village = authState.registeredVillage.trim()
 
     val modules = listOf(
         MoreMenuOption(
@@ -622,6 +634,16 @@ private fun MoreToolsScreen(
             iconTintLight = PastelRoseIconLight,
             iconBgDark = PastelRoseBgDark,
             iconTintDark = PastelRoseIconDark
+        ),
+        MoreMenuOption(
+            route = AppRoutes.DEBUG_INFO,
+            title = if (isMarathi) "फायरबेस डीबग माहिती (Debug Info)" else "Firebase & APK Debug Info",
+            subtitle = if (isMarathi) "प्रोडक्शन प्रोजेक्ट ID, API Key पूर्वपद आणि Auth स्थिती" else "Verify Project ID, API Key prefix & Auth state",
+            icon = Icons.Default.BugReport,
+            iconBgLight = PastelEmeraldBgLight,
+            iconTintLight = PastelEmeraldIconLight,
+            iconBgDark = PastelEmeraldBgDark,
+            iconTintDark = PastelEmeraldIconDark
         )
     )
 
@@ -683,7 +705,7 @@ private fun MoreToolsScreen(
                                     )
                                 }
                                 Text(
-                                    text = "📞 +91 $phone • 📍 $village",
+                                    text = if (village.isNotBlank()) "📞 +91 $phone • 📍 $village" else "📞 +91 $phone",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

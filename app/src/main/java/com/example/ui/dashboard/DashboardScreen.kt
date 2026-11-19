@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
@@ -119,6 +120,7 @@ fun DashboardScreen(
     onNavigateToReports: () -> Unit = {},
     onNavigateToOrganizer: () -> Unit = {},
     onNavigateToDocuments: () -> Unit = {},
+    onNavigateToDebugInfo: () -> Unit = {},
     onSyncClick: () -> Unit,
     onToggleLanguage: (AppLanguage) -> Unit,
     @Suppress("UNUSED_PARAMETER") onSetThemeMode: (ThemeMode) -> Unit,
@@ -127,6 +129,23 @@ fun DashboardScreen(
     val isMarathi = state.language == AppLanguage.MARATHI
     var showMenuSheet by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
+    var selectedFarmMode by remember { mutableStateOf("ALL") } // "ALL", "OWNER", "BATAI"
+
+    val displayedIncome = when (selectedFarmMode) {
+        "OWNER" -> dashboardSummaryState.ownerIncome
+        "BATAI" -> dashboardSummaryState.bataiIncome
+        else -> dashboardSummaryState.totalIncome
+    }
+    val displayedExpense = when (selectedFarmMode) {
+        "OWNER" -> dashboardSummaryState.ownerExpense
+        "BATAI" -> dashboardSummaryState.bataiExpense
+        else -> dashboardSummaryState.totalExpense
+    }
+    val displayedNetProfit = when (selectedFarmMode) {
+        "OWNER" -> dashboardSummaryState.ownerNetProfit
+        "BATAI" -> dashboardSummaryState.bataiNetProfit
+        else -> dashboardSummaryState.netProfit
+    }
 
     val effectiveFarmsCount = maxOf(farmsCount, dashboardSummaryState.farmsCount)
     val isFirstTimeNoFarm = effectiveFarmsCount == 0 && dashboardSummaryState.activeCropsCount == 0
@@ -204,11 +223,50 @@ fun DashboardScreen(
                         )
 
                         // ====================================================
+                        // 1B. OWNER FARMS vs BATAI FARMS SCOPE TOGGLE
+                        // ====================================================
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "ALL" to (if (isMarathi) "सर्व शेती" else "All Farms"),
+                                "OWNER" to (if (isMarathi) "मालकीची शेती (Owner)" else "Owner Farms"),
+                                "BATAI" to (if (isMarathi) "बटाई शेती (Batai)" else "Batai Farms")
+                            ).forEach { (modeKey, modeLabel) ->
+                                val isSelected = selectedFarmMode == modeKey
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { selectedFarmMode = modeKey }
+                                        .testTag("dashboard_scope_${modeKey.lowercase()}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) EmeraldContainer else EmeraldSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) EmeraldMintAccent else EmeraldOutline
+                                    )
+                                ) {
+                                    Text(
+                                        text = modeLabel,
+                                        color = if (isSelected) EmeraldMintAccent else EmeraldSecondaryText,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // ====================================================
                         // 2. UNBOXED HERO KPI SECTION (Directly on #071917)
                         // ====================================================
                         EmeraldHeroKpiSection(
                             overline = if (isMarathi) "हंगाम निव्वळ शिल्लक" else "NET SEASON BALANCE",
-                            heroAmount = formatInr(dashboardSummaryState.netProfit),
+                            heroAmount = formatInr(displayedNetProfit),
                             subtitle = cropSummarySubtitle
                         )
 
@@ -221,8 +279,12 @@ fun DashboardScreen(
                         ) {
                             EmeraldKpiSummaryCard(
                                 label = if (isMarathi) "एकूण उत्पन्न" else "TOTAL INCOME",
-                                value = formatInr(dashboardSummaryState.totalIncome),
-                                subtitle = if (isMarathi) "बटाई व थेट विक्री" else "Bataai & Direct Sales",
+                                value = formatInr(displayedIncome),
+                                subtitle = when (selectedFarmMode) {
+                                    "OWNER" -> if (isMarathi) "फक्त मालकीची शेती" else "Owner Farms Only"
+                                    "BATAI" -> if (isMarathi) "फक्त बटाई शेती" else "Batai Farms Only"
+                                    else -> if (isMarathi) "बटाई व थेट विक्री" else "Bataai & Direct Sales"
+                                },
                                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                                 onClick = onNavigateToHarvestSales,
                                 modifier = Modifier
@@ -231,8 +293,12 @@ fun DashboardScreen(
                             )
                             EmeraldKpiSummaryCard(
                                 label = if (isMarathi) "एकूण खर्च" else "TOTAL EXPENSES",
-                                value = formatInr(dashboardSummaryState.totalExpense),
-                                subtitle = if (isMarathi) "बियाणे, खते व मजुरी" else "Seeds, Fertilizer & Labor",
+                                value = formatInr(displayedExpense),
+                                subtitle = when (selectedFarmMode) {
+                                    "OWNER" -> if (isMarathi) "फक्त मालकीची शेती" else "Owner Farms Only"
+                                    "BATAI" -> if (isMarathi) "फक्त बटाई शेती" else "Batai Farms Only"
+                                    else -> if (isMarathi) "बियाणे, खते व मजुरी" else "Seeds, Fertilizer & Labor"
+                                },
                                 icon = Icons.AutoMirrored.Filled.TrendingDown,
                                 onClick = onNavigateToExpenses,
                                 modifier = Modifier
@@ -286,11 +352,11 @@ fun DashboardScreen(
                             subtitle = if (isMarathi) "उत्पन्न आणि खर्चाचे प्रमाण" else "Income vs. Expense ratio",
                             headerIcon = Icons.Default.Timeline,
                             incomeLabel = if (isMarathi) "उत्पन्न" else "Income",
-                            incomeFormatted = formatInr(dashboardSummaryState.totalIncome),
-                            incomeAmount = dashboardSummaryState.totalIncome,
+                            incomeFormatted = formatInr(displayedIncome),
+                            incomeAmount = displayedIncome,
                             expenseLabel = if (isMarathi) "खर्च" else "Expenses",
-                            expenseFormatted = formatInr(dashboardSummaryState.totalExpense),
-                            expenseAmount = dashboardSummaryState.totalExpense,
+                            expenseFormatted = formatInr(displayedExpense),
+                            expenseAmount = displayedExpense,
                             onClick = onNavigateToReports,
                             modifier = Modifier.testTag("cycle_overview_card")
                         )
@@ -422,6 +488,12 @@ fun DashboardScreen(
                 subtitle = if (isMarathi) "७/१२ उतारा, करार व पावत्या" else "Land records, bills & agreements",
                 icon = Icons.Default.Folder,
                 onClick = { showMenuSheet = false; onNavigateToDocuments() }
+            ),
+            DrawerNavOption(
+                title = if (isMarathi) "फायरबेस डीबग माहिती" else "Firebase Debug Info",
+                subtitle = if (isMarathi) "प्रोडक्शन प्रोजेक्ट ID, API Key आणि Auth तपासणी" else "Verify Project ID, API Key prefix & Auth state",
+                icon = Icons.Default.BugReport,
+                onClick = { showMenuSheet = false; onNavigateToDebugInfo() }
             )
         )
 
@@ -621,6 +693,51 @@ fun DashboardScreen(
                         StatusBadge(
                             text = if (isMarathi) "EN करा" else "मराठी",
                             status = BadgeStatus.SUCCESS
+                        )
+                    }
+                }
+
+                // Firebase Debug Info Row
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            showProfileSheet = false
+                            onNavigateToDebugInfo()
+                        }
+                        .testTag("dashboard_sheet_debug_info_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = EmeraldBackground,
+                    border = BorderStroke(1.dp, EmeraldOutline)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        EmeraldIconBadge(
+                            icon = Icons.Default.BugReport,
+                            size = 36.dp,
+                            iconSize = 18.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isMarathi) "फायरबेस डीबग माहिती (Debug Info)" else "Firebase & APK Debug Info",
+                                color = EmeraldPrimaryText,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (isMarathi) "प्रोजेक्ट ID, API Key पूर्वपद आणि Auth स्थिती" else "Verify Project ID, API Key prefix & Auth state",
+                                color = EmeraldSecondaryText,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = EmeraldSecondaryText
                         )
                     }
                 }

@@ -1,0 +1,321 @@
+#### 1. Login & Registration Screens (`1000131533.jpg` & `1000131534.jpg` — `AuthScreen.kt`, `AuthViewModel.kt`, `MainActivity.kt`)
+* **4-Digit Text & Validation Still Present:**
+  * On `1000131533.jpg` (Sign In), the subtitle still reads *"Sign in with your 10-digit mobile number and 4-digit security PIN"* and the input placeholder reads *"4-Digit Security PIN"*.
+  * On `1000131534.jpg` (Create Account), Card `02 Account Security` still reads *"Create and confirm your 4-digit security PIN"*. Both screens must be updated to **6-Digit Security PIN** (`maxLength = 6`).
+* **Card `03 Account Configuration` Needs Removal (`1000131534.jpg`):** Card `03 Account Configuration` (*"Village & Taluka"* input and *"Account Role: Farm Owner | Batai Partner"* selector) must be removed completely from `AuthScreen.kt`.
+* **Login Flash on App Reopen & Slow Login:** `AuthViewModel.kt` defaults to an unauthenticated UI state while reading DataStore (`UserPreferencesRepository.kt`), causing `MainActivity.kt` to briefly show `AuthScreen` before jumping to `DashboardScreen`. Checking `FirebaseAuth.getInstance().currentUser != null` synchronously at startup and running Firestore profile sync in the background keeps logged-in users directly on the Dashboard until they tap Logout.
+
+### 2. Farm & Crop Management Visual & Functional Bugs (`1000131572.jpg` & `1000131569.jpg` — `FarmCropScreen.kt`, `FarmCropViewModel.kt`)
+* **Vertical `"C-r-o-p S-e-s-s-i-o-n-s"` Text Squish Bug (Circled in `1000131572.jpg`):** On the `morndi` farm card, the bottom action row tries to fit `Batai Agreement ->`, `View Plots ->`, and `Crop Sessions` in a single narrow horizontal `Row` without `FlowRow` or proper weights, squishing `"Crop Sessions"` into a 1-character-wide vertical column (`C r o p S e s s i o n s`).
+* **`"Batai Agreement ->"` Showing on an Owner Farm (`1000131572.jpg`):** Even though `morndi` has the `Owner` badge, the card still renders `🤝 Batai Agreement ->` at the bottom left. That action should only appear when `farm.managementType == FarmManagementType.BATAI`.
+* **Duplicate `+ New Farm` and `+ Add Farm` Buttons (`1000131572.jpg`):** The screen renders both a top-right `+ New Farm` button in the app bar and a bottom-right floating `+ Add Farm` FAB that overlaps the farm card.
+* **Add Farm Card Redesign:** Needs to match the Emerald card theme, remove the **Village** input (`📍 dh` on the card), and show a clean 2-option management selector (**Owner** vs. **Bataidar**).
+* **Plot $\rightarrow$ Crop Lock & Crop Plan Date Bugs (`1000131569.jpg`):**
+  * Selecting a plot currently restricts selecting a different crop.
+  * In `1000131569.jpg`, Soybean shows `Sown: 18 Nov 2026 • Harvest: 26 Feb 2027` (a hardcoded 100-day offset) because the **Date of Sowing** `OutlinedTextField(readOnly = true)` swallows tap events in Material 3 and **Days Required for Maturity** is not editable or wired to recalculate the harvest date:
+    $$\text{Expected Harvest Date} = \text{Sowing Date} + (\text{Maturity Days} \times 86,400,000\text{ ms})$$
+* **Missing Cascading Filters (`1000131569.jpg`):** The `Crops & Sessions` tab only shows a search box and season chips (`All Seasons`, `Kharif`, `Rabi`, `Summer`). It needs working filter selectors for **Farm**, **Session**, **Plot**, and **Crop** that filter properly together.
+
+### 3. Batai Editability, Work Division Rules & Family Labour Settlement (`1000131657.jpg` — `BataiScreen.kt`, `BataiViewModel.kt`, `BataiModels.kt`, `BataiSettlementEngine.kt`)
+* **Work Division Rules UI (`1000131657.jpg`):** Your screenshot shows the exact **WORK DIVISION RULES** (*"Who will pay for these expenses?"*) design needed in Batai Agreements:
+  * Each work category has a 3-way pill toggle: **`OWNER`** | **`PARTNER`** | **`BOTH`** (where `OWNER` = $100\%$ Owner, `PARTNER` = $100\%$ Bataidar, `BOTH` = shared per agreement split such as $50\% / 50\%$).
+  * **15 Standard Work Rules:** `PLOUGH`, `TRACTOR PALLI`, `ROTAVATOR`, `CULTIVATOR`, `WEED REMOVE`, `SEEDS`, `SOWING`, `IRRIGATION`, `SPRAYING`, `FERTILIZER`, `TRACTOR`, `HARVESTING`, `LABOUR`, `TRANSPORT`, `ELECTRICITY`.
+  * **Dynamic Custom Work Rules (`+ ADD CUSTOM WORK RULE`):** As shown at the bottom of `1000131657.jpg` (`BAGGS FOR STORAGES`, `TADPATRI`, `COTTEN COLLECTION`, `MALNIYANTRA TUN KADHNI`), users can add unlimited custom work rules with an editable name, delete button, and `OWNER` | `PARTNER` | `BOTH` selector.
+* **Edit All Batai Info & Bataidar Family Labour Earnings:**
+  * All Batai partner details, farm/plot assignments, and work division rules must be editable anytime.
+  * When adding manual labour work or a labour expense, the user needs an option: **"Is Bataidar Family Member working?"** (allowing selection from existing labour/family data or adding a new member, whether working on the **Owner's farm** or the **Batai farm**). Those earnings must be credited to the Bataidar in `BataiSettlementEngine.kt`.
+
+### 4. Add Expense Layout, Activity Grid, Invoice Upload & Inventory Deduction (`1000131655.jpg` & `1000131637.jpg` — `ExpenseIncomeScreen.kt`, `InventoryScreen.kt`)
+* **3-Column Activity Category Grid in Emerald Theme (`1000131655.jpg` & `1000131637.jpg`):**
+  * Replace the old cluttered Add Expense form with the clean layout from `1000131655.jpg`, styled in SmartKrushi's dark **Emerald Green** theme (`1000131571.jpg`):
+    1. `SELECT FARM` dropdown
+    2. `SELECT SESSION` (and optional Plot/Crop) dropdown — **fixing the `"6/29/2026 - Invalid Date (Soybean)"` date formatting bug visible in `1000131655.jpg`!**
+    3. `ACTIVITY CATEGORY` 3-column icon card grid with the exact 16 items from your screenshot:
+       * Row 1: 🚜 `PLOUGH` | 🚜 `TRACTOR PALLI` | 🚜 `ROTAVATOR`
+       * Row 2: 🚜 `CULTIVATOR` | 🌱 `WEED REMOVE` | 🌾 `SEEDS`
+       * Row 3: 🚜 `SOWING` | 💧 `IRRIGATION` | 🎽 `SPRAYING`
+       * Row 4: 🧪 `FERTILIZER` | 🚜 `TRACTOR` | 🌾 `HARVESTING`
+       * Row 5: 👷 `LABOUR` | 🚛 `TRANSPORT` | ⚡ `ELECTRICITY`
+       * Row 6: 📝 `CUSTOM` (shows a Custom Category Name input when tapped)
+    4. **Conditional Responsibility Allocation:** Shown **only** if the selected farm is a **Batai** farm (auto-defaulting to the farm's Batai Work Division Rule for that category: `OWNER`, `PARTNER`, or `BOTH`, while letting the user override it). Completely hidden for Owner-managed farms!
+    5. **Remove** `Expense Scope` and `Crop Applicability`.
+    6. **Deduct from Inventory (Optional)** & **Bataidar Family Labour Toggle (when `LABOUR` is selected)**.
+    7. `AMOUNT`, `DATE`, `NOTES`, and **`INVOICE IMAGE / BILL (OPTIONAL)`** (dashed upload box using Cloudinary unsigned upload + fallback).
+* **Inventory Cleanup:** Remove the *"Additional Information"* section in `InventoryScreen.kt` so stock is global across all farms, add the same **`INVOICE IMAGE / BILL (OPTIONAL)`** upload box, and deduct stock automatically when used in Add Expense.
+
+### 5. Dashboard & P&L Report Separation + Clipped UI Fix (`1000131571.jpg` & `1000131570.jpg` — `DashboardScreen.kt`, `FinancialReportScreen.kt`)
+* **Strict Separation of Owner vs. Batai Calculations:** In `1000131571.jpg`, the Dashboard mixes *"Bataai & Direct Sales"* and *"Combined plot & Bataai ledger"*. Owner-managed farm numbers and Batai farm numbers must be calculated and toggleable separately on both the Dashboard and the P&L Report so they never mix.
+* **Clipped Top Summary Cards in `1000131570.jpg`:** In `FinancialReportScreen.kt`, the top summary row (`Total Income`, `Total Expenses`, `Net Profit`) is partially hidden underneath the top tab bar (`Financial P&L | Crop Breakdown | Batai Settlement`).
+
+### 6. Marathi Text Showing Even When English (`EN`) Is Selected (`1000131570.jpg` — `AppStrings.kt`, `AppLanguage.kt`, `res/values/strings.xml`, `res/values-en/strings.xml`)
+* **Why Marathi Leaks Into English Mode:**
+  1. Look at the file sizes in your ZIP: `res/values/strings.xml` is **16,333 bytes**, `res/values-mr/strings.xml` is **24,039 bytes**, and `res/values-en/strings.xml` is only **14,448 bytes**. Almost 2 KB of string keys exist in `values/strings.xml` (with Marathi text) that are missing from `values-en/strings.xml`!
+  2. When you toggle `EN | मराठी` at the top right, the app updates `AppLanguage` in DataStore for `AppStrings.kt`, **but does not update the Android `Context` `Locale` (`Configuration.setLocale`)**. As a result, every screen that calls `stringResource(R.string.*)` or `context.getString(R.string.*)` ignores the `EN` button and reads Marathi from `res/values/strings.xml` or the device's system locale!
+  3. Several ViewModels and composables (like `"सर्व शेती"` in the `Filter by Farm` dropdown in `1000131570.jpg`, or default category/template names in `FarmOrganizerViewModel.kt` and `ActivityTemplatesScreen.kt`) store or initialize hardcoded Marathi strings instead of resolving them dynamically from the active `AppLanguage`.
+
+### 7. Farm Organizer, Activity Templates & Reminders Not Working / Crashing (`FarmOrganizerScreen.kt`, `FarmOrganizerViewModel.kt`, `FirestoreOrganizerRepository.kt`, `ActivityTemplatesScreen.kt`, `FarmNotificationScheduler.kt`)
+* **Unfixed Repository Injection:** Remember earlier when AI Studio updated 7 of the 9 repositories? It skipped `FirestoreOrganizerRepository.kt` (4,679 bytes)! Because `FirestoreOrganizerRepository` still lacks `private val firestore: FirebaseFirestore = Firebase.firestore` and `companion object { fun create(context: Context) }`, `FarmOrganizerViewModel.kt` either points to the dead applet database ID or fails to save/load organizer tasks.
+* **Exact Alarm Crash on Android 12+ (`SecurityException`):** `FarmNotificationScheduler.kt` (5,889 bytes) calls `AlarmManager.setExactAndAllowWhileIdle(...)` when scheduling a task reminder. On Android 12, 13, 14, and 15 (API 31+), calling `setExactAndAllowWhileIdle` without checking `alarmManager.canScheduleExactAlarms()` throws an immediate, fatal **`SecurityException` that crashes the app**!
+* **Missing `POST_NOTIFICATIONS` Permission Check & Receiver Registration:** On Android 13+ (API 33+), posting a reminder notification without checking/requesting `Manifest.permission.POST_NOTIFICATIONS` silently fails or crashes, and if the reminder `BroadcastReceiver` is missing from `AndroidManifest.xml` (2,129 bytes), scheduled reminders never fire.
+
+### 8. Field Documents Vault Not Working & Crashing (`FarmDocumentsScreen.kt`, `FarmDocumentsViewModel.kt`, `FirestoreDocumentRepository.kt`, `res/xml/file_paths.xml`, `AndroidManifest.xml`)
+* **Unfixed Repository Injection:** `FirestoreDocumentRepository.kt` (5,717 bytes) is the second repository AI Studio skipped earlier. It must be updated to use `Firebase.firestore` by default.
+* **Temporary Content URI Permission Crash (`SecurityException`):** When you pick a PDF or image in `FarmDocumentsScreen.kt` (16,190 bytes), Android grants a temporary one-time `content://` URI permission. When the app tries to view or upload that URI later without copying the file to internal storage (`context.filesDir/vault_documents/`) or calling `takePersistableUriPermission`, Android throws a fatal `SecurityException: Permission Denial: opening provider`.
+* **`FileProvider` / `FileUriExposedException` / `ActivityNotFoundException` Crash When Opening a Document:** Tapping "View / Open" on a document in `FarmDocumentsScreen.kt` either passes a raw `file://` URI (which crashes with `FileUriExposedException`), uses a `FileProvider` path not covered by `res/xml/file_paths.xml` (170 bytes) (which crashes with `IllegalArgumentException: Failed to find configured root`), or launches `Intent.ACTION_VIEW` without `FLAG_GRANT_READ_URI_PERMISSION` and a `try / catch` block.
+
+---
+
+## Part 2: Copy-Paste Prompts for Google AI Studio
+
+Paste these **4 sequential prompts** into Google AI Studio (or use the **Single All-in-One Master Prompt** in Part 3).
+
+---
+
+### Prompt 1 of 4: Fix Login/Register (6-Digit PIN), Session Persistence, Bottom Nav & Farm/Crop Screen Bugs
+
+```text
+ROLE:
+You are my senior Android + Kotlin Jetpack Compose engineer working on "Smart Krushi" (Mazi Shati).
+
+TASK — FIX ALL AUTH, NAVIGATION, AND FARM & CROP MANAGEMENT BUGS:
+
+1. LOGIN & REGISTER SCREEN UPDATES (`AuthScreen.kt`, `AuthViewModel.kt`, `UserPreferencesRepository.kt`, `MainActivity.kt`, `AppStrings.kt`):
+- In `AuthScreen.kt` (Create Account / Registration):
+  * COMPLETELY REMOVE Card "03 Account Configuration" ("Village & Taluka" text field and "Account Role: Farm Owner | Batai Partner" selector). Remove village and role validation in `AuthViewModel.kt` (default role to Farm Owner and village to "").
+  * Change all references from "4-digit security PIN" / "4-Digit Security PIN" to "6-Digit Security PIN" on both the Sign In screen and Create Account screen (including the header subtitle "Sign in with your 10-digit mobile number and 6-digit security PIN", Card 02 subtitle "Create and confirm your 6-digit security PIN", field placeholders, and `maxLength = 6` validation).
+- Speed up login in `AuthViewModel.kt`:
+  * Once `FirebaseAuth.getInstance().signInWithEmailAndPassword(...)` completes, immediately transition the UI state to Authenticated/Logged-In and run any Firestore user profile sync asynchronously in the background without blocking navigation.
+- Fix Login screen flash when reopening the app (`MainActivity.kt`, `AuthViewModel.kt`, `UserPreferencesRepository.kt`):
+  * On app launch, synchronously check `FirebaseAuth.getInstance().currentUser != null` (or hold an initial `AuthState.Loading` state before composing `NavHost`).
+  * If the user is already logged in, set the `NavHost` startDestination directly to Dashboard so the Login screen NEVER flashes first when closing and reopening the app. Only navigate to Login after the user explicitly taps Logout.
+
+2. FIX UNRESPONSIVE BOTTOM NAVIGATION (`MainActivity.kt`, `DashboardScreen.kt`, `KrushiComponents.kt`):
+- Fix the bug where bottom navigation buttons (`Dashboard`, `Crops`, `Expenses`, `Bataai`, `More`) sometimes stop working.
+- Observe `val navBackStackEntry by navController.currentBackStackEntryAsState()` and navigate cleanly on tab click using:
+  `navController.navigate(route) { popUpTo(navController.graph.findStartDestination().id) { inclusive = false }; launchSingleTop = true }`
+  without stale `restoreState = true` / `saveState = true` locks that freeze tab switching when child screens or dialogs were opened.
+
+3. FIX FARM CARD LAYOUT BUGS & ADD FARM UI (`FarmCropScreen.kt`, `FarmCropViewModel.kt`, `FarmModels.kt`):
+- Fix the squished vertical "C-r-o-p S-e-s-s-i-o-n-s" text bug on Farm cards in `FarmCropScreen.kt`:
+  * In the Farm card bottom action bar, use a `FlowRow` or properly spaced `Row` with `maxLines = 1` and `softWrap = false` on action buttons so `"Crop Sessions"` and `"View Plots ->"` never wrap vertically character-by-character.
+  * Show the `"Batai Agreement ->"` link on a Farm card ONLY if `farm.managementType == FarmManagementType.BATAI` (hide it on `Owner` farms).
+  * Remove the duplicate floating `+ Add Farm` button if `+ New Farm` is already shown in the top bar (keep one clean button that doesn't overlap the farm card).
+- In the Add/Edit Farm dialog/screen (`FarmCropScreen.kt`):
+  * Style the form using the app's dark Emerald theme card (`EmeraldComponents.kt` / `KrushiComponents.kt`).
+  * Remove the "Village" input field completely from Add/Edit Farm and hide the empty village pin row on Farm cards when village is blank.
+  * For Management Type, show strictly two options: "Owner" (`FarmManagementType.OWNER`) and "Bataidar" (`FarmManagementType.BATAI`).
+
+4. FIX CROP PLAN DATES, PLOT->CROP SELECTION & FILTERS (`FarmCropScreen.kt`, `FarmCropViewModel.kt`):
+- Allow selecting any different Crop even after a Plot is selected (do not lock or restrict the crop selector to the plot's previous crop).
+- Fix "Date of Sowing" picker: wrap the read-only `OutlinedTextField` in a clickable `Box` (or use `enabled = false` with normal enabled text/border colors inside `Modifier.clickable`) so tapping "Date of Sowing" always opens the Material3 `DatePickerDialog`.
+- Fix "Days Required for Maturity / Harvest": make it an editable numeric input (`KeyboardType.Number`).
+- Auto-calculate "Expected Date of Harvest": whenever `sowingDateMillis` OR `maturityDays` changes (and `maturityDays > 0`), automatically calculate `expectedHarvestDateMillis = sowingDateMillis + (maturityDays * 86_400_000L)` and display the formatted Expected Harvest Date immediately. Also fix any `"Invalid Date"` string formatting when displaying session date ranges.
+- Fix Farm, Session, Plot, and Crop filtering on the Farm & Crop Management screen: add clean cascading filter chips/dropdowns (Farm -> Session -> Plot -> Crop) so selecting any combination accurately filters the displayed list and resets invalid child filters when a parent filter changes.
+
+Apply these changes and provide the exact code diffs.
+```
+
+---
+
+### Prompt 2 of 4: Batai Full Editing, Work Division Rules (`OWNER | PARTNER | BOTH` + Custom Rules), Family Labour & Separate Owner/Batai Calculations
+
+```text
+ROLE:
+You are my senior Android + Kotlin Jetpack Compose engineer working on "Smart Krushi" (Mazi Shati).
+
+TASK — IMPLEMENT BATAI EDITING, WORK DIVISION RULES, BATAIDAR FAMILY LABOUR EARNINGS, AND STRICT OWNER vs. BATAI SEPARATION:
+
+1. EDIT ALL BATAI INFORMATION & WORK DIVISION RULES (`BataiModels.kt`, `BataiScreen.kt`, `BataiViewModel.kt`, `FirestoreBataiRepository.kt`):
+- Make all Batai information fully editable: allow editing existing Batai Partner details, Farm/Plot Assignments, Produce Share %, and Work Division Rules in `BataiScreen.kt` and saving changes back to Firestore.
+- Implement the exact "WORK DIVISION RULES" ("Who will pay for these expenses?") UI in the Batai Agreement form and `BataiAgreement` model (`BataiModels.kt`):
+  * Create an enum `WorkExpensePayer { OWNER, PARTNER, BOTH }` (where `OWNER` = 100% Owner pays, `PARTNER` = 100% Bataidar pays, `BOTH` = shared according to the agreement's share percentage, e.g., 50/50).
+  * Render a list of 15 standard agricultural work categories, each showing its icon, uppercase title, and a 3-button segmented toggle row (`OWNER` | `PARTNER` | `BOTH` with an emerald highlight and checkmark on the active choice):
+    1. `PLOUGH` (🚜 Plough)
+    2. `TRACTOR_PALLI` (🚜 Tractor Palli)
+    3. `ROTAVATOR` (🚜 Rotavator)
+    4. `CULTIVATOR` (🚜 Cultivator)
+    5. `WEED_REMOVE` (🌱 Weed Remove)
+    6. `SEEDS` (🌾 Seeds)
+    7. `SOWING` (🚜 Sowing)
+    8. `IRRIGATION` (💧 Irrigation)
+    9. `SPRAYING` (🎽 Spraying)
+    10. `FERTILIZER` (🧪 Fertilizer)
+    11. `TRACTOR` (🚜 Tractor)
+    12. `HARVESTING` (🌾 Harvesting)
+    13. `LABOUR` (👷 Labour)
+    14. `TRANSPORT` (🚛 Transport)
+    15. `ELECTRICITY` (⚡ Electricity)
+  * Below the 15 standard rules, support custom rules (`customWorkRules: List<CustomWorkRule>` where each `CustomWorkRule` has `id: String`, `title: String`, `payer: WorkExpensePayer = WorkExpensePayer.BOTH`):
+    - Render each custom rule with a 📌 pin icon, an editable text field for the custom work name (e.g., "BAGGS FOR STORAGES", "TADPATRI", "COTTEN COLLECTION", "MALNIYANTRA TUN KADHNI"), a delete trash icon button, and the 3-way `OWNER` | `PARTNER` | `BOTH` toggle row.
+    - At the bottom, render a dashed emerald button: `+ ADD CUSTOM WORK RULE` that appends a new custom rule row.
+
+2. BATAIDAR FAMILY MEMBER LABOUR EARNINGS (`LabourModels.kt`, `LabourScreen.kt`, `LabourViewModel.kt`, `ExpenseModels.kt`, `ExpenseIncomeScreen.kt`, `BataiSettlementEngine.kt`, `BataiScreen.kt`):
+- When adding Manual Labour work (in `LabourScreen.kt` AND when adding a `LABOUR` expense in `ExpenseIncomeScreen.kt`), add a toggle/checkbox:
+  "Is Bataidar / Batai Family Member working?" (`isBataiFamilyMember: Boolean = false`).
+- When `isBataiFamilyMember == true`:
+  * Show a selector to either pick an existing Bataidar family member from Labour data OR "+ Add New Family Member" (saving them to Labour data), and select which Batai Partner / Agreement they belong to.
+  * Allow recording this work on EITHER an Owner-Managed Farm (`FarmManagementType.OWNER`) OR a Batai Farm (`FarmManagementType.BATAI`).
+- In `BataiSettlementEngine.kt` and the Batai Settlement UI (`BataiScreen.kt` / `FinancialReportScreen.kt`):
+  * Calculate and display a dedicated settlement credit section: "Bataidar Family Labour Earnings" (listing wages earned by Bataidar family members working on the Owner's farm and on the Batai farm).
+  * Add/credit those unpaid family labour earnings to the Bataidar's final net settlement amount.
+
+3. STRICT SEPARATION OF OWNER vs. BATAI FARM CALCULATIONS (`DashboardScreen.kt`, `DashboardViewModel.kt`, `FinancialReportEngine.kt`, `FinancialReportScreen.kt`, `BataiSettlementEngine.kt`):
+- Do NOT mix Owner-managed farm (`FarmManagementType.OWNER`) income/expenses with Batai-managed farm (`FarmManagementType.BATAI`) income/expenses.
+- On `DashboardScreen.kt` and `FinancialReportScreen.kt`, add a top-level mode toggle or separate sections:
+  * "Owner Farms" (calculates income, expenses, and net profit strictly for `FarmManagementType.OWNER` farms)
+  * "Batai Farms" (calculates income, expenses, Owner share, Bataidar share, and net settlement strictly for `FarmManagementType.BATAI` farms)
+- Also fix the UI clipping bug in `FinancialReportScreen.kt` where the top summary cards (`Total Income`, `Total Expenses`, `Net Profit`) are partially cut off under the tab bar, and deduplicate `"All Farms"` / `"सर्व शेती"` in the `Filter by Farm` dropdown so only the active language label appears.
+
+Apply these changes and provide the exact code diffs.
+```
+
+---
+
+### Prompt 3 of 4: Add Expense 3-Column Activity Grid, Conditional Batai Allocation, Cloudinary Invoice Upload & Inventory Deduction
+
+```text
+ROLE:
+You are my senior Android + Kotlin Jetpack Compose engineer working on "Smart Krushi" (Mazi Shati).
+
+TASK — REDESIGN ADD EXPENSE WITH THE 16-TILE ACTIVITY GRID, CONDITIONAL BATAI RESPONSIBILITY, CLOUDINARY INVOICE UPLOAD, AND INVENTORY STOCK DEDUCTION:
+
+1. REDESIGN ADD EXPENSE IN DARK EMERALD THEME (`ExpenseModels.kt`, `ExpenseIncomeScreen.kt`, `ExpenseIncomeViewModel.kt`, `FirestoreExpenseRepository.kt`, `FinancialReportEngine.kt`):
+- Restyle the Add/Edit Expense form in `ExpenseIncomeScreen.kt` to match SmartKrushi's dark Emerald green UI theme (`#041E19` background, `#0B2E26` card surfaces, `#00E699` emerald borders/accents) with this clean field order:
+  1) `SELECT FARM` dropdown
+  2) `SELECT SESSION` (and Plot/Crop) dropdown — fix any `"Invalid Date"` text by formatting session start/end dates safely (or showing Season + Year + Crop name if endDate is null/0).
+  3) `ACTIVITY CATEGORY` — render a 3-column icon card grid with these exact 16 categories:
+     - Row 1: `PLOUGH` (🚜 Plough), `TRACTOR_PALLI` (🚜 Tractor Palli), `ROTAVATOR` (🚜 Rotavator)
+     - Row 2: `CULTIVATOR` (🚜 Cultivator), `WEED_REMOVE` (🌱 Weed Remove), `SEEDS` (🌾 Seeds)
+     - Row 3: `SOWING` (🚜 Sowing), `IRRIGATION` (💧 Irrigation), `SPRAYING` (🎽 Spraying)
+     - Row 4: `FERTILIZER` (🧪 Fertilizer), `TRACTOR` (🚜 Tractor), `HARVESTING` (🌾 Harvesting)
+     - Row 5: `LABOUR` (👷 Labour), `TRANSPORT` (🚛 Transport), `ELECTRICITY` (⚡ Electricity)
+     - Row 6: `CUSTOM` (📝 Custom — when selected, show a text input for Custom Activity / Category Name, or allow picking any custom work rule from the Batai agreement)
+     Ensure all 16 categories map cleanly into `FinancialReportEngine.kt` so the P&L report displays a complete category-by-category expense breakdown.
+  4) REMOVE "Expense Scope" (`ExpenseScope`) and "Crop Applicability" (`CropApplicability`) from the UI completely (assign safe defaults internally in `ExpenseIncomeViewModel.kt`).
+  5) CONDITIONAL RESPONSIBILITY ALLOCATION (BATAI FARMS ONLY):
+     - Check the selected Farm's `managementType`.
+     - If `managementType == FarmManagementType.OWNER`, HIDE the responsibility allocation section completely (100% Owner expense).
+     - If `managementType == FarmManagementType.BATAI`, SHOW the "Responsibility Allocation" section (`OWNER` | `PARTNER` | `BOTH` + "Paid By" selector), automatically pre-selecting the rule configured in the farm's Batai Agreement Work Division Rules for the chosen Activity Category!
+  6) WHEN `LABOUR` IS SELECTED:
+     - Show the toggle "Is Bataidar Family Member working?" so the user can select an existing Bataidar family member from Labour data or add a new one on the spot, crediting their earnings to Batai Settlement.
+  7) `AMOUNT` (`₹`), `DATE` (working `DatePickerDialog`), and `NOTES`.
+
+2. OPTIONAL INVOICE IMAGE / BILL UPLOAD WITH CLOUDINARY (IN ADD EXPENSE & ADD INVENTORY):
+- Add `invoiceUrl: String? = null` to `Expense` (`ExpenseModels.kt`) and `InventoryItem` / `InventoryTransaction` (`InventoryModels.kt`).
+- In both `ExpenseIncomeScreen.kt` and `InventoryScreen.kt`, render the dashed emerald upload card:
+  * Header: `INVOICE IMAGE / BILL (OPTIONAL)`
+  * Inside dashed box: Receipt icon, `"Click to Upload Invoice Image"`, `"JPG, PNG, GIF UP TO 5MB"` (or thumbnail preview + remove button once selected).
+- Implement an unsigned Cloudinary upload helper (using `https://api.cloudinary.com/v1_1/{cloud_name}/image/upload` with `cloud_name` and `upload_preset` read from `strings.xml`, plus automatic fallback to Firebase Storage / local URI persistence so saving a record never fails if offline or unconfigured).
+
+3. INVENTORY CLEANUP & AUTO STOCK DEDUCTION FROM ADD EXPENSE (`InventoryModels.kt`, `InventoryScreen.kt`, `InventoryViewModel.kt`, `FirestoreInventoryRepository.kt`, `ExpenseIncomeScreen.kt`, `ExpenseIncomeViewModel.kt`):
+- In `InventoryScreen.kt`, REMOVE the "Additional Information" section (farm/plot/crop restriction inputs) from the Add/Edit Inventory form so inventory items are global and can be used across ANY farm.
+- Add the optional `INVOICE IMAGE / BILL (OPTIONAL)` upload box to the Add Inventory form.
+- Connect Inventory to Add Expense:
+  * In `ExpenseIncomeScreen.kt` (especially when `SEEDS`, `FERTILIZER`, `SPRAYING`, `WEED_REMOVE`, `TRACTOR`, or `CUSTOM` is selected), show an optional "Use / Deduct from Inventory" selector.
+  * When the user picks an Inventory item and enters the quantity used, automatically deduct that quantity from `FirestoreInventoryRepository` (`currentStock = (currentStock - usedQty).coerceAtLeast(0.0)`) and create an `InventoryTransaction` record linked to the Expense.
+
+Apply these changes and provide the exact code diffs.
+```
+
+---
+
+### Prompt 4 of 4: Fix Marathi Text Leak in English Mode, Farm Organizer & Reminders, Field Documents Vault & App Crashes
+
+Copy and paste this fourth prompt into Google AI Studio to fix the language bug, Farm Organizer, Reminders, Field Documents Vault, and crashes:
+
+```text
+ROLE:
+You are my senior Android + Kotlin Jetpack Compose engineer working on "Smart Krushi" (Mazi Shati).
+
+TASK — FIX MARATHI TEXT LEAKING INTO ENGLISH MODE, FARM ORGANIZER & REMINDERS, FIELD DOCUMENTS VAULT, AND APP CRASHES:
+
+1. FIX MARATHI LANGUAGE SHOWING WHEN ENGLISH (`EN`) IS SELECTED (`AppLanguage.kt`, `AppStrings.kt`, `MainActivity.kt`, `res/values/strings.xml`, `res/values-en/strings.xml`, `res/values-mr/strings.xml`):
+- Root Cause 1: Toggling `EN | मराठी` updates `AppLanguage` in Compose state, but does NOT update the Android `Context` Locale (`Configuration.setLocale`), so any screen calling `stringResource(R.string.*)` or `context.getString(...)` still reads Marathi from `res/values/strings.xml` or the phone's system locale.
+  * Fix in `MainActivity.kt`: Whenever `appLanguage` changes, create a locale-wrapped `Context`:
+    ```kotlin
+    val locale = Locale(if (appLanguage == AppLanguage.MARATHI) "mr" else "en")
+    Locale.setDefault(locale)
+    val config = Configuration(context.resources.configuration).apply { setLocale(locale) }
+    val localizedContext = context.createConfigurationContext(config)
+    ```
+    Provide `LocalContext provides localizedContext` alongside your `AppStrings` CompositionLocal at the root of `MainActivity` so BOTH `AppStrings` AND every `stringResource(R.string.*)` switch to English immediately when `EN` is active.
+- Root Cause 2: `res/values/strings.xml` (16.3 KB) contains Marathi fallback strings for keys that are missing from `res/values-en/strings.xml` (14.4 KB), and some screens (`FinancialReportScreen.kt`, `FarmOrganizerScreen.kt`, `ActivityTemplatesScreen.kt`, `FarmDocumentsScreen.kt`, `BataiScreen.kt`, `DashboardScreen.kt`) contain hardcoded Marathi literals (like `"सर्व शेती"`).
+  * Audit `AppStrings.kt` (the English string table), `res/values/strings.xml`, `res/values-en/strings.xml`, and all UI screen files. Ensure every single key in `values/strings.xml` and `values-en/strings.xml` has a 100% English translation, and replace any hardcoded Marathi text in Composables/ViewModels with language-aware lookups so zero Marathi text appears when `EN` is selected.
+
+2. FIX FARM ORGANIZER, ACTIVITY TEMPLATES & REMINDERS (`FirestoreOrganizerRepository.kt`, `FarmOrganizerViewModel.kt`, `FarmOrganizerScreen.kt`, `ActivityTemplatesScreen.kt`, `ActivityScheduleEngine.kt`, `FarmNotificationScheduler.kt`, `AndroidManifest.xml`):
+- In `FirestoreOrganizerRepository.kt`:
+  * Set default constructor parameter `private val firestore: FirebaseFirestore = Firebase.firestore` and add `companion object { fun create(context: Context) = FirestoreOrganizerRepository(Firebase.firestore) }` (removing any leftover `R.string.firestore_database_id` lookups in `MainActivity.kt` or `FarmOrganizerViewModel.kt`).
+- In `FarmOrganizerViewModel.kt`, `FarmOrganizerScreen.kt`, and `ActivityTemplatesScreen.kt`:
+  * Ensure creating a manual task/reminder, toggling task completion, editing/deleting a task, and applying a Crop Activity Template from `ActivityTemplatesScreen.kt` (`ActivityScheduleEngine.kt`) saves directly to `FirestoreOrganizerRepository`, immediately refreshes the UI list, and schedules the reminder notification.
+- Fix Reminder Notification Crashes in `FarmNotificationScheduler.kt` and `AndroidManifest.xml`:
+  * Always create the `NotificationChannel` on Android 8.0+ (`Build.VERSION.SDK_INT >= Build.VERSION_CODES.O`) inside `init` or before scheduling/showing a notification.
+  * Prevent the Android 12+ (API 31+) `SecurityException` crash on exact alarms: before calling `alarmManager.setExactAndAllowWhileIdle(...)`, check:
+    ```kotlin
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+    } else {
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+    }
+    ```
+    Wrap all `AlarmManager` and `NotificationManagerCompat` calls in `try / catch (e: SecurityException)` so reminder scheduling can NEVER crash the app.
+  * On Android 13+ (`Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU`), request `Manifest.permission.POST_NOTIFICATIONS` in `FarmOrganizerScreen.kt` / `MainActivity.kt` and check permission before calling `notify(...)`.
+  * Verify that the reminder `BroadcastReceiver` in `FarmNotificationScheduler.kt` is properly declared in `AndroidManifest.xml` with `android:exported="false"`.
+
+3. FIX FIELD DOCUMENTS VAULT & PREVENT FILE/URI CRASHES (`FirestoreDocumentRepository.kt`, `FarmDocumentsViewModel.kt`, `FarmDocumentsScreen.kt`, `FarmDocument.kt`, `res/xml/file_paths.xml`, `AndroidManifest.xml`):
+- In `FirestoreDocumentRepository.kt`:
+  * Set default constructor parameter `private val firestore: FirebaseFirestore = Firebase.firestore` and add `companion object { fun create(context: Context) = FirestoreDocumentRepository(Firebase.firestore) }` (removing any `R.string.firestore_database_id` calls).
+- Prevent `SecurityException: Permission Denial` when uploading/saving documents in `FarmDocumentsScreen.kt` and `FarmDocumentsViewModel.kt`:
+  * When the user picks a document or image URI from the device picker (`OpenDocument` / `GetContent`), immediately call `try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}` AND copy the selected file into the app's private storage directory (`File(context.filesDir, "vault_docs")`) or upload it via the Cloudinary unsigned upload helper (with local file path fallback) before saving the `FarmDocument` metadata to Firestore.
+- Prevent `FileUriExposedException`, `IllegalArgumentException`, and `ActivityNotFoundException` crashes when viewing/opening a document in `FarmDocumentsScreen.kt`:
+  * Ensure `res/xml/file_paths.xml` defines `<files-path name="files" path="." />`, `<cache-path name="cache" path="." />`, and `<external-files-path name="external_files" path="." />`, and matches the `<provider>` authority in `AndroidManifest.xml`.
+  * When opening a local file from the Field Documents Vault, convert `File` paths to a `content://` URI via `FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)`, add `Intent.FLAG_GRANT_READ_URI_PERMISSION` and `Intent.FLAG_ACTIVITY_NEW_TASK`, and wrap `context.startActivity(Intent.createChooser(intent, ...))` inside a `try / catch (e: Exception)` that shows a `Toast` if the file cannot be opened instead of crashing the app.
+
+Apply all changes and show me the exact code diffs.
+```
+
+---
+
+## Part 3: Single All-in-One Master Prompt (Everything Combined)
+
+If you want to paste **one single master prompt** that fixes all 8 areas at once, copy and paste this block into Google AI Studio:
+
+```text
+ROLE:
+You are my senior Android + Kotlin Jetpack Compose engineer working on "Smart Krushi" (Mazi Shati). Review my project files and apply the following bug fixes and feature updates end-to-end:
+
+1. LOGIN, REGISTER & SESSION PERSISTENCE (`AuthScreen.kt`, `AuthViewModel.kt`, `UserPreferencesRepository.kt`, `MainActivity.kt`):
+- Remove Card "03 Account Configuration" ("Village & Taluka" input and "Account Role: Farm Owner | Batai Partner") from Registration.
+- Update all titles, subtitles, placeholders, and validation from "4-Digit Security PIN" to "6-Digit Security PIN" (`maxLength = 6`) on both Sign In and Create Account.
+- Speed up login by moving post-auth Firestore profile sync to a background coroutine.
+- Fix the Login screen flash on app reopen: synchronously check `FirebaseAuth.getInstance().currentUser != null` (or hold a loading state until DataStore emits) on startup so logged-in users open straight to Dashboard and only return to Login after tapping Logout.
+
+2. DASHBOARD BOTTOM NAVIGATION (`MainActivity.kt`, `DashboardScreen.kt`, `KrushiComponents.kt`):
+- Fix unresponsive bottom navigation tabs by observing `navController.currentBackStackEntryAsState()` and navigating with `popUpTo(navController.graph.findStartDestination().id) { inclusive = false }; launchSingleTop = true` without broken `restoreState`/`saveState` locks.
+
+3. FARM & CROP MANAGEMENT (`FarmCropScreen.kt`, `FarmCropViewModel.kt`, `FarmModels.kt`):
+- Fix the vertical "C-r-o-p S-e-s-s-i-o-n-s" text wrapping bug on Farm cards by using `FlowRow` or single-line buttons (`maxLines = 1, softWrap = false`).
+- Hide `"Batai Agreement ->"` on `Owner` farm cards (show only on `BATAI` farms) and remove the duplicate overlapping `+ Add Farm` button.
+- Restyle Add Farm to match the Emerald theme card, remove the "Village" input, and set Management Type options strictly to "Owner" (`OWNER`) and "Bataidar" (`BATAI`).
+- Allow selecting any different Crop after selecting a Plot.
+- Fix Crop Plan: make "Date of Sowing" reliably open a Material3 `DatePickerDialog` on tap; make "Days Required for Maturity" editable; auto-calculate `Expected Harvest Date = Sowing Date + Maturity Days`; fix any `"Invalid Date"` formatting on session dates.
+- Add working cascading filters for Farm, Session, Plot, and Crop on the Farm & Crop Management screen.
+
+4. BATAI EDITING, WORK DIVISION RULES, FAMILY LABOUR & SEPARATE CALCULATIONS (`BataiModels.kt`, `BataiScreen.kt`, `BataiViewModel.kt`, `BataiSettlementEngine.kt`, `LabourScreen.kt`, `DashboardScreen.kt`, `FinancialReportScreen.kt`, `FinancialReportEngine.kt`):
+- Allow full editing of all Batai Partners, Assignments, and Agreements.
+- In Batai Agreement rules, implement "WORK DIVISION RULES" ("Who will pay for these expenses?") with a 3-way toggle (`OWNER` | `PARTNER` | `BOTH`) for the 15 standard categories (`PLOUGH`, `TRACTOR PALLI`, `ROTAVATOR`, `CULTIVATOR`, `WEED REMOVE`, `SEEDS`, `SOWING`, `IRRIGATION`, `SPRAYING`, `FERTILIZER`, `TRACTOR`, `HARVESTING`, `LABOUR`, `TRANSPORT`, `ELECTRICITY`) plus `+ ADD CUSTOM WORK RULE` (with editable custom rule title, delete button, and `OWNER` | `PARTNER` | `BOTH` toggle).
+- When adding Manual Labour or a `LABOUR` expense, add a toggle "Is Bataidar Family Member working?" (pick from existing labour data or add new, for work on either Owner farm or Batai farm) and credit those earnings to the Bataidar in `BataiSettlementEngine.kt`.
+- Strictly separate Owner-managed farm (`OWNER`) calculations from Batai farm (`BATAI`) calculations on Dashboard and P&L Reports. Fix the clipped top summary cards and duplicate `"All Farms"` / `"सर्व शेती"` dropdown item in `FinancialReportScreen.kt`.
+
+5. ADD EXPENSE 16-TILE GRID, CLOUDINARY INVOICE UPLOAD & INVENTORY DEDUCTION (`ExpenseModels.kt`, `ExpenseIncomeScreen.kt`, `ExpenseIncomeViewModel.kt`, `InventoryModels.kt`, `InventoryScreen.kt`, `InventoryViewModel.kt`, `FirestoreInventoryRepository.kt`):
+- Restyle Add Expense in SmartKrushi's dark Emerald theme with the 3-column 16-tile `ACTIVITY CATEGORY` icon grid (`PLOUGH`, `TRACTOR PALLI`, `ROTAVATOR`, `CULTIVATOR`, `WEED REMOVE`, `SEEDS`, `SOWING`, `IRRIGATION`, `SPRAYING`, `FERTILIZER`, `TRACTOR`, `HARVESTING`, `LABOUR`, `TRANSPORT`, `ELECTRICITY`, `CUSTOM`).
+- Remove "Expense Scope" and "Crop Applicability" from Add Expense.
+- Show "Responsibility Allocation" (`OWNER` | `PARTNER` | `BOTH`) ONLY when a Batai farm is selected (defaulting to the farm's Batai Work Division Rule for that category), and hide it for Owner farms.
+- Add the dashed `INVOICE IMAGE / BILL (OPTIONAL)` upload box (using Cloudinary unsigned upload with local/Firebase fallback) to both Add Expense and Add Inventory.
+- In Inventory, remove the "Additional Information" farm-restriction fields so stock can be used on any farm, and add a "Deduct from Inventory" option in Add Expense that automatically deducts the used stock quantity from Inventory.
+
+6. FIX MARATHI TEXT IN ENGLISH MODE, FARM ORGANIZER, REMINDERS & FIELD DOCUMENTS VAULT CRASHES (`AppLanguage.kt`, `AppStrings.kt`, `MainActivity.kt`, `res/values/strings.xml`, `res/values-en/strings.xml`, `FirestoreOrganizerRepository.kt`, `FarmOrganizerScreen.kt`, `FarmOrganizerViewModel.kt`, `ActivityTemplatesScreen.kt`, `FarmNotificationScheduler.kt`, `FirestoreDocumentRepository.kt`, `FarmDocumentsScreen.kt`, `FarmDocumentsViewModel.kt`, `res/xml/file_paths.xml`, `AndroidManifest.xml`):
+- Wrap `MainActivity` root Compose tree with a locale-updated `Context` (`Configuration.setLocale(Locale(if (appLanguage == AppLanguage.MARATHI) "mr" else "en"))`) via `CompositionLocalProvider(LocalContext provides localizedContext)` and replace all leftover Marathi fallback strings in `res/values/strings.xml`, `res/values-en/strings.xml`, `AppStrings.kt`, and UI composables so zero Marathi text appears when English (`EN`) is selected.
+- Update `FirestoreOrganizerRepository.kt` and `FirestoreDocumentRepository.kt` to default to `Firebase.firestore` (removing any leftover `R.string.firestore_database_id` lookups).
+- In `FarmNotificationScheduler.kt`, create the notification channel on Android 8+, check `alarmManager.canScheduleExactAlarms()` on Android 12+ (falling back to `setAndAllowWhileIdle` and wrapping in `try/catch (e: SecurityException)` so reminder alarms never crash), request `POST_NOTIFICATIONS` on Android 13+, and register the reminder `BroadcastReceiver` in `AndroidManifest.xml`.
+- In `FarmDocumentsScreen.kt` and `FarmDocumentsViewModel.kt`, call `takePersistableUriPermission` and copy picked documents into internal storage (`File(context.filesDir, "vault_docs")`) or upload via Cloudinary so temporary picker URIs never crash with `SecurityException`; when viewing a document, use `FileProvider.getUriForFile` with `FLAG_GRANT_READ_URI_PERMISSION` wrapped in `try/catch` and ensure `res/xml/file_paths.xml` covers `<files-path>`, `<cache-path>`, and `<external-files-path>`.
+```

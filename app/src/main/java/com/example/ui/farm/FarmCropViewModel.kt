@@ -61,6 +61,8 @@ data class PlotDraft(
     val areaInAcres: Double get() = unit.toAcres(areaDouble)
 }
 
+private const val MILLIS_PER_DAY = 86_400_000L
+
 data class CropDraft(
     val cropId: String = "soybean",
     val cropName: String = "Soybean",
@@ -69,7 +71,7 @@ data class CropDraft(
     val unit: AreaUnit = AreaUnit.ACRES,
     val sowingDateMillis: Long = System.currentTimeMillis(),
     val expectedDurationDays: Int = 100,
-    val expectedHarvestDateMillis: Long = System.currentTimeMillis() + (100L * 24 * 60 * 60 * 1000)
+    val expectedHarvestDateMillis: Long = System.currentTimeMillis() + (100L * MILLIS_PER_DAY)
 ) {
     val areaDouble: Double get() = allocatedArea.toDoubleOrNull() ?: 0.0
     val areaInAcres: Double get() = unit.toAcres(areaDouble)
@@ -97,13 +99,26 @@ data class CreateFarmFlowState(
 
     // Step 3: Crop Planning
     val planCropInitial: Boolean = true,
+    val selectedPlotId: String? = null,
     val sessionName: String = "Kharif 2026",
     val season: SessionSeason = SessionSeason.KHARIF,
     val sowingDateMillis: Long = System.currentTimeMillis(),
     val cropMode: CropMode = CropMode.SINGLE,
     val singleCrop: CropDraft = CropDraft(),
-    val intercropMain: CropDraft = CropDraft(cropId = "soybean", cropName = "Soybean", variety = "JS 335", expectedDurationDays = 100),
-    val intercropCompanion: CropDraft = CropDraft(cropId = "tur_pigeonpea", cropName = "Tur (Pigeonpea)", variety = "BDN 711", expectedDurationDays = 160),
+    val intercropMain: CropDraft = CropDraft(
+        cropId = "soybean",
+        cropName = "Soybean",
+        variety = "JS 335",
+        expectedDurationDays = 100,
+        expectedHarvestDateMillis = System.currentTimeMillis() + (100L * MILLIS_PER_DAY)
+    ),
+    val intercropCompanion: CropDraft = CropDraft(
+        cropId = "tur_pigeonpea",
+        cropName = "Tur (Pigeonpea)",
+        variety = "BDN 711",
+        expectedDurationDays = 160,
+        expectedHarvestDateMillis = System.currentTimeMillis() + (160L * MILLIS_PER_DAY)
+    ),
     val intercropRatio: String = "6:1",
     val cropPlanningError: String? = null,
 
@@ -122,7 +137,9 @@ data class FarmCropUiState(
     val selectedFarmId: String? = null,
     val selectedFarm: Farm? = null,
     val plots: List<Plot> = emptyList(),
+    val allPlots: List<Plot> = emptyList(),
     val sessions: List<FarmSession> = emptyList(),
+    val allSessions: List<FarmSession> = emptyList(),
     val allSessionCrops: List<SessionCrop> = emptyList(),
     val createFlow: CreateFarmFlowState = CreateFarmFlowState(),
     val isLoading: Boolean = false,
@@ -158,13 +175,17 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
 
     private val _farmsFlow = MutableStateFlow<List<Farm>>(emptyList())
     private val _plotsFlow = MutableStateFlow<List<Plot>>(emptyList())
+    private val _allPlotsFlow = MutableStateFlow<List<Plot>>(emptyList())
     private val _sessionsFlow = MutableStateFlow<List<FarmSession>>(emptyList())
+    private val _allSessionsFlow = MutableStateFlow<List<FarmSession>>(emptyList())
     private val _allCropsFlow = MutableStateFlow<List<SessionCrop>>(emptyList())
     private val _isDataLoading = MutableStateFlow(false)
 
     private var activeUserId: String? = null
     private var farmsJob: Job? = null
     private var allCropsJob: Job? = null
+    private var allSessionsJob: Job? = null
+    private var allPlotsJob: Job? = null
     private var plotsJob: Job? = null
     private var sessionsJob: Job? = null
 
@@ -235,10 +256,28 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
             }
             .launchIn(viewModelScope)
 
+        allSessionsJob = repository.observeSessions(uid, farmId = null)
+            .onEach { sessions -> _allSessionsFlow.value = sessions }
+            .catch { e -> Log.e("FarmCropViewModel", "Error loading all sessions for $uid", e) }
+            .launchIn(viewModelScope)
+
         allCropsJob = repository.observeAllSessionCrops(uid)
             .onEach { crops -> _allCropsFlow.value = crops }
             .catch { e -> Log.e("FarmCropViewModel", "Error loading session crops for $uid", e) }
             .launchIn(viewModelScope)
+
+        allPlotsJob = _farmsFlow.onEach { farms ->
+            if (farms.isEmpty()) {
+                _allPlotsFlow.value = emptyList()
+            } else {
+                combine(farms.map { farm -> repository.observePlots(uid, farm.id) }) { plotLists ->
+                    plotLists.flatMap { it }
+                }
+                    .onEach { combinedPlots -> _allPlotsFlow.value = combinedPlots }
+                    .catch { e -> Log.e("FarmCropViewModel", "Error loading all plots", e) }
+                    .launchIn(viewModelScope)
+            }
+        }.launchIn(viewModelScope)
 
         _selectedFarmId.onEach { farmId ->
             plotsJob?.cancel()
@@ -263,15 +302,21 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
     private fun stopObserving() {
         farmsJob?.cancel()
         allCropsJob?.cancel()
+        allSessionsJob?.cancel()
+        allPlotsJob?.cancel()
         plotsJob?.cancel()
         sessionsJob?.cancel()
         farmsJob = null
         allCropsJob = null
+        allSessionsJob = null
+        allPlotsJob = null
         plotsJob = null
         sessionsJob = null
         _farmsFlow.value = emptyList()
         _plotsFlow.value = emptyList()
+        _allPlotsFlow.value = emptyList()
         _sessionsFlow.value = emptyList()
+        _allSessionsFlow.value = emptyList()
         _allCropsFlow.value = emptyList()
         _isDataLoading.value = false
     }
@@ -281,7 +326,9 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
         _farmsFlow,
         _selectedFarmId,
         _plotsFlow,
+        _allPlotsFlow,
         _sessionsFlow,
+        _allSessionsFlow,
         _allCropsFlow,
         _createFlow,
         _isDataLoading,
@@ -295,15 +342,17 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
         val farms = args[1] as List<Farm>
         val selectedFarmId = args[2] as String?
         val plots = args[3] as List<Plot>
-        val sessions = args[4] as List<FarmSession>
-        val allCrops = args[5] as List<SessionCrop>
-        val createFlow = args[6] as CreateFarmFlowState
-        val isDataLoading = args[7] as Boolean
-        val isActionLoading = args[8] as Boolean
-        val errorMessage = args[9] as String?
-        val successMessage = args[10] as String?
-        val isCloudAuthenticated = args[11] as Boolean
-        val userProfile = args[12] as com.example.data.preferences.UserProfile
+        val allPlots = args[4] as List<Plot>
+        val sessions = args[5] as List<FarmSession>
+        val allSessions = args[6] as List<FarmSession>
+        val allCrops = args[7] as List<SessionCrop>
+        val createFlow = args[8] as CreateFarmFlowState
+        val isDataLoading = args[9] as Boolean
+        val isActionLoading = args[10] as Boolean
+        val errorMessage = args[11] as String?
+        val successMessage = args[12] as String?
+        val isCloudAuthenticated = args[13] as Boolean
+        val userProfile = args[14] as com.example.data.preferences.UserProfile
 
         val selectedFarm = farms.firstOrNull { it.id == selectedFarmId }
 
@@ -313,7 +362,9 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
             selectedFarmId = selectedFarmId,
             selectedFarm = selectedFarm,
             plots = plots,
+            allPlots = allPlots,
             sessions = sessions,
+            allSessions = allSessions,
             allSessionCrops = allCrops,
             createFlow = createFlow,
             isLoading = isDataLoading,
@@ -499,16 +550,33 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
 
     fun proceedToCropPlanning() {
         val flow = _createFlow.value
-        // Initialize crop allocation based on first plot or whole farm
-        val targetArea = if (flow.plots.isNotEmpty()) flow.plots.first().areaDouble else flow.totalAreaDouble
+        val firstPlot = flow.plots.firstOrNull()
+        val targetArea = firstPlot?.areaDouble ?: flow.totalAreaDouble
         _createFlow.update {
             it.copy(
                 currentStep = CreateFarmStep.CROP_PLANNING,
+                selectedPlotId = firstPlot?.id,
                 singleCrop = it.singleCrop.copy(allocatedArea = targetArea.toString()),
                 cropPlanningError = null
             )
         }
         recalculateIntercropAllocation()
+    }
+
+    fun onSelectCreateFlowPlot(plotId: String?) {
+        val flow = _createFlow.value
+        val plot = flow.plots.firstOrNull { it.id == plotId }
+        val targetArea = plot?.areaDouble ?: flow.totalAreaDouble
+        _createFlow.update {
+            it.copy(
+                selectedPlotId = plotId,
+                singleCrop = it.singleCrop.copy(allocatedArea = targetArea.toString()),
+                cropPlanningError = null
+            )
+        }
+        if (flow.cropMode == CropMode.INTERCROP) {
+            recalculateIntercropAllocation()
+        }
     }
 
     // --- Step 3: Crop Planning Handlers ---
@@ -526,15 +594,15 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                 sowingDateMillis = millis,
                 singleCrop = it.singleCrop.copy(
                     sowingDateMillis = millis,
-                    expectedHarvestDateMillis = millis + (it.singleCrop.expectedDurationDays.toLong() * 24 * 60 * 60 * 1000)
+                    expectedHarvestDateMillis = millis + (it.singleCrop.expectedDurationDays.toLong() * MILLIS_PER_DAY)
                 ),
                 intercropMain = it.intercropMain.copy(
                     sowingDateMillis = millis,
-                    expectedHarvestDateMillis = millis + (it.intercropMain.expectedDurationDays.toLong() * 24 * 60 * 60 * 1000)
+                    expectedHarvestDateMillis = millis + (it.intercropMain.expectedDurationDays.toLong() * MILLIS_PER_DAY)
                 ),
                 intercropCompanion = it.intercropCompanion.copy(
                     sowingDateMillis = millis,
-                    expectedHarvestDateMillis = millis + (it.intercropCompanion.expectedDurationDays.toLong() * 24 * 60 * 60 * 1000)
+                    expectedHarvestDateMillis = millis + (it.intercropCompanion.expectedDurationDays.toLong() * MILLIS_PER_DAY)
                 )
             )
         }
@@ -554,7 +622,7 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                     cropName = crop.nameEn,
                     variety = crop.defaultVariety,
                     expectedDurationDays = crop.typicalDurationDays,
-                    expectedHarvestDateMillis = currentSowing + (crop.typicalDurationDays.toLong() * 24 * 60 * 60 * 1000)
+                    expectedHarvestDateMillis = currentSowing + (crop.typicalDurationDays.toLong() * MILLIS_PER_DAY)
                 )
             )
         }
@@ -570,12 +638,13 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onSingleCropDurationChange(days: Int) {
+        val safeDays = days.coerceAtLeast(0)
         val sowing = _createFlow.value.singleCrop.sowingDateMillis
         _createFlow.update {
             it.copy(
                 singleCrop = it.singleCrop.copy(
-                    expectedDurationDays = days,
-                    expectedHarvestDateMillis = sowing + (days.toLong() * 24 * 60 * 60 * 1000)
+                    expectedDurationDays = safeDays,
+                    expectedHarvestDateMillis = if (safeDays > 0) sowing + (safeDays.toLong() * MILLIS_PER_DAY) else sowing
                 )
             )
         }
@@ -595,7 +664,7 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                     cropName = crop.nameEn,
                     variety = crop.defaultVariety,
                     expectedDurationDays = crop.typicalDurationDays,
-                    expectedHarvestDateMillis = currentSowing + (crop.typicalDurationDays.toLong() * 24 * 60 * 60 * 1000)
+                    expectedHarvestDateMillis = currentSowing + (crop.typicalDurationDays.toLong() * MILLIS_PER_DAY)
                 )
             )
         }
@@ -610,7 +679,41 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                     cropName = crop.nameEn,
                     variety = crop.defaultVariety,
                     expectedDurationDays = crop.typicalDurationDays,
-                    expectedHarvestDateMillis = currentSowing + (crop.typicalDurationDays.toLong() * 24 * 60 * 60 * 1000)
+                    expectedHarvestDateMillis = currentSowing + (crop.typicalDurationDays.toLong() * MILLIS_PER_DAY)
+                )
+            )
+        }
+    }
+
+    fun onMainCropVarietyChange(variety: String) {
+        _createFlow.update { it.copy(intercropMain = it.intercropMain.copy(variety = variety)) }
+    }
+
+    fun onCompanionCropVarietyChange(variety: String) {
+        _createFlow.update { it.copy(intercropCompanion = it.intercropCompanion.copy(variety = variety)) }
+    }
+
+    fun onMainCropDurationChange(days: Int) {
+        val safeDays = days.coerceAtLeast(0)
+        val sowing = _createFlow.value.intercropMain.sowingDateMillis
+        _createFlow.update {
+            it.copy(
+                intercropMain = it.intercropMain.copy(
+                    expectedDurationDays = safeDays,
+                    expectedHarvestDateMillis = if (safeDays > 0) sowing + (safeDays.toLong() * MILLIS_PER_DAY) else sowing
+                )
+            )
+        }
+    }
+
+    fun onCompanionCropDurationChange(days: Int) {
+        val safeDays = days.coerceAtLeast(0)
+        val sowing = _createFlow.value.intercropCompanion.sowingDateMillis
+        _createFlow.update {
+            it.copy(
+                intercropCompanion = it.intercropCompanion.copy(
+                    expectedDurationDays = safeDays,
+                    expectedHarvestDateMillis = if (safeDays > 0) sowing + (safeDays.toLong() * MILLIS_PER_DAY) else sowing
                 )
             )
         }
@@ -647,7 +750,8 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
         val flow = _createFlow.value
         val ratioStr = flow.intercropRatio.trim()
         val parts = ratioStr.split(":").mapNotNull { it.trim().toDoubleOrNull() }
-        val targetArea = if (flow.plots.isNotEmpty()) flow.plots.first().areaDouble else flow.totalAreaDouble
+        val selectedPlot = flow.plots.firstOrNull { it.id == flow.selectedPlotId } ?: flow.plots.firstOrNull()
+        val targetArea = selectedPlot?.areaDouble ?: flow.totalAreaDouble
 
         if (parts.size == 2 && parts[0] > 0 && parts[1] > 0 && targetArea > 0) {
             val totalRatioParts = parts[0] + parts[1]
@@ -656,8 +760,8 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
 
             _createFlow.update {
                 it.copy(
-                    intercropMain = it.intercropMain.copy(allocatedArea = String.format("%.2f", mainShare)),
-                    intercropCompanion = it.intercropCompanion.copy(allocatedArea = String.format("%.2f", companionShare)),
+                    intercropMain = it.intercropMain.copy(allocatedArea = String.format(java.util.Locale.US, "%.2f", mainShare)),
+                    intercropCompanion = it.intercropCompanion.copy(allocatedArea = String.format(java.util.Locale.US, "%.2f", companionShare)),
                     cropPlanningError = null
                 )
             }
@@ -666,7 +770,8 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
 
     fun proceedToReview(): Boolean {
         val flow = _createFlow.value
-        val maxApplicableArea = if (flow.plots.isNotEmpty()) flow.plots.first().areaDouble else flow.totalAreaDouble
+        val selectedPlot = flow.plots.firstOrNull { it.id == flow.selectedPlotId }
+        val maxApplicableArea = selectedPlot?.areaDouble ?: if (flow.plots.isNotEmpty() && flow.selectedPlotId != null) flow.plots.first().areaDouble else flow.totalAreaDouble
 
         if (flow.sessionName.isBlank()) {
             _createFlow.update { it.copy(cropPlanningError = "Session name is required.") }
@@ -759,6 +864,7 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                 val newFarmId = repository.createFarm(uid, farmDoc)
 
                 // 2. Create Plot Documents if any
+                val draftIdToCreatedId = mutableMapOf<String, String>()
                 val createdPlots = mutableListOf<String>()
                 flow.plots.forEach { draft ->
                     val plot = Plot(
@@ -778,15 +884,17 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                         existingPlotsAreaInAcres = flow.plots.take(createdPlots.size).sumOf { it.areaInAcres }
                     )
                     createdPlots.add(plotId)
+                    draftIdToCreatedId[draft.id] = plotId
                 }
 
                 // 3. Create FarmSession & SessionCrop records
-                val primaryPlotId = createdPlots.firstOrNull()
-                val applicableAreaAcres = if (primaryPlotId != null && flow.plots.isNotEmpty()) {
-                    flow.plots.first().areaInAcres
+                val selectedDraft = flow.plots.firstOrNull { it.id == flow.selectedPlotId }
+                val primaryPlotId = if (flow.selectedPlotId != null) {
+                    draftIdToCreatedId[flow.selectedPlotId] ?: createdPlots.firstOrNull()
                 } else {
-                    flow.totalAreaInAcres
+                    null
                 }
+                val applicableAreaAcres = selectedDraft?.areaInAcres ?: flow.totalAreaInAcres
 
                 val session = FarmSession(
                     ownerId = uid,
@@ -993,6 +1101,71 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                 _successMessage.value = if (isMarathi) "पीक हटवले." else "Crop removed successfully."
             } catch (e: Exception) {
                 _errorMessage.value = e.localizedMessage ?: "Failed to remove crop"
+            } finally {
+                _actionLoading.value = false
+            }
+        }
+    }
+
+    fun createSessionForExistingFarm(
+        farm: Farm,
+        plot: Plot?,
+        sessionName: String,
+        season: SessionSeason,
+        crop: StandardCrop,
+        variety: String,
+        allocatedArea: Double,
+        sowingDateMillis: Long,
+        maturityDays: Int
+    ) {
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        if (sessionName.isBlank() || allocatedArea <= 0.0) {
+            _errorMessage.value = "Please enter a valid session name and allocated area."
+            return
+        }
+        val safeDays = maturityDays.coerceAtLeast(1)
+        val harvestMillis = sowingDateMillis + (safeDays.toLong() * MILLIS_PER_DAY)
+        val maxAcres = plot?.areaInAcres ?: farm.totalAreaInAcres
+
+        _actionLoading.value = true
+        viewModelScope.launch {
+            try {
+                val session = FarmSession(
+                    ownerId = uid,
+                    farmId = farm.id,
+                    plotId = plot?.id,
+                    sessionName = sessionName.trim(),
+                    season = season.name,
+                    sowingDateMillis = sowingDateMillis,
+                    cropMode = CropMode.SINGLE.name,
+                    status = SessionStatus.PLANNING.name,
+                    isArchived = false
+                )
+                val sessionCrop = SessionCrop(
+                    ownerId = uid,
+                    farmId = farm.id,
+                    plotId = plot?.id,
+                    cropId = crop.id,
+                    cropName = crop.nameEn,
+                    variety = variety.trim(),
+                    allocatedArea = allocatedArea,
+                    unit = plot?.unit ?: farm.areaUnit,
+                    sowingDateMillis = sowingDateMillis,
+                    expectedDurationDays = safeDays,
+                    expectedHarvestDateMillis = harvestMillis,
+                    status = CropStatus.PLANNED.name
+                )
+                repository.createSessionWithCrops(
+                    userId = uid,
+                    session = session,
+                    crops = listOf(sessionCrop),
+                    maxApplicableAreaInAcres = maxAcres
+                )
+                val isMarathi = userPrefsRepo.userProfile.value.language == AppLanguage.MARATHI
+                _successMessage.value = if (isMarathi) "नवीन पीक हंगाम जोडला." else "Crop session planned successfully!"
+            } catch (e: Exception) {
+                Log.e("FarmCropViewModel", "Failed to create session", e)
+                _errorMessage.value = e.localizedMessage ?: "Failed to create crop session"
             } finally {
                 _actionLoading.value = false
             }

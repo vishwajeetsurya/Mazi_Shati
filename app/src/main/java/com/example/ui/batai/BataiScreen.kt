@@ -79,10 +79,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.batai.AgreementStatus
 import com.example.data.model.batai.AssignmentScope
 import com.example.data.model.batai.BataiAgreement
+import com.example.data.model.batai.CustomWorkRule
 import com.example.data.model.batai.ExpenseResponsibilityRule
 import com.example.data.model.batai.ExpenseWorkCategory
 import com.example.data.model.batai.Partner
 import com.example.data.model.batai.ResponsibilityType
+import com.example.data.model.batai.StandardWorkRuleCategory
+import com.example.data.model.batai.WorkExpensePayer
 import com.example.data.model.farm.Farm
 import com.example.data.model.farm.Plot
 import com.example.ui.components.BadgeStatus
@@ -285,6 +288,10 @@ fun BataiScreen(
             plots = state.farmPlotsMap[agreement.farmId] ?: emptyList(),
             isMarathi = isMarathi,
             onDismiss = { viewModel.selectAgreement(null) },
+            onEditClick = {
+                viewModel.selectAgreement(null)
+                viewModel.startEditAgreementFlow(agreement)
+            },
             onEndClick = {
                 viewModel.selectAgreement(null)
                 viewModel.promptEndAgreement(agreement)
@@ -387,84 +394,12 @@ fun AgreementsListView(
                     plots = plots,
                     isMarathi = isMarathi,
                     onClick = { viewModel.selectAgreement(agreement) },
-                    onEditClick = { agreementToEdit = agreement },
+                    onEditClick = { viewModel.startEditAgreementFlow(agreement) },
                     onDeleteClick = { viewModel.deleteAgreement(agreement) },
                     onEndClick = { viewModel.promptEndAgreement(agreement) },
                     onCancelClick = { viewModel.promptCancelAgreement(agreement) }
                 )
             }
-        }
-
-        agreementToEdit?.let { agr ->
-            var ownerPct by remember(agr.id) { mutableStateOf(agr.ownerProfitPercentage.toInt().toString()) }
-            var partnerPct by remember(agr.id) { mutableStateOf(agr.partnerProfitPercentage.toInt().toString()) }
-            var editNotes by remember(agr.id) { mutableStateOf(agr.notes) }
-            AlertDialog(
-                onDismissRequest = { agreementToEdit = null },
-                shape = RoundedCornerShape(20.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
-                title = {
-                    Text(
-                        if (isMarathi) "बटाई करार संपादित करा" else "Edit Batai Agreement",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    NumberedFormSection(
-                        number = 1,
-                        title = if (isMarathi) "नफा वाटणी आणि अटी" else "Profit Share & Notes"
-                    ) {
-                        OutlinedTextField(
-                            value = ownerPct,
-                            onValueChange = {
-                                ownerPct = it
-                                val o = it.toDoubleOrNull()
-                                if (o != null && o in 0.0..100.0) partnerPct = (100.0 - o).toInt().toString()
-                            },
-                            label = { Text(if (isMarathi) "मालक नफा हिस्सा (%)" else "Owner Profit Share (%)") },
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = partnerPct,
-                            onValueChange = { partnerPct = it },
-                            label = { Text(if (isMarathi) "बटाईदार नफा हिस्सा (%)" else "Bataidar Profit Share (%)") },
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = editNotes,
-                            onValueChange = { editNotes = it },
-                            label = { Text(if (isMarathi) "नोंद / अटी" else "Agreement Notes") },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val o = ownerPct.toDoubleOrNull() ?: agr.ownerProfitPercentage
-                            val p = partnerPct.toDoubleOrNull() ?: agr.partnerProfitPercentage
-                            viewModel.updateAgreementDetails(agr, o, p, editNotes)
-                            agreementToEdit = null
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (isMarathi) "जतन करा" else "Save")
-                    }
-                },
-                dismissButton = {
-                    OutlinedButton(
-                        onClick = { agreementToEdit = null },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (isMarathi) "रद्द करा" else "Cancel")
-                    }
-                }
-            )
         }
     }
 }
@@ -559,9 +494,9 @@ fun AgreementCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    val configuredRulesCount = agreement.expenseRules.count { it.respTypeEnum != ResponsibilityType.UNCONFIGURED }
+                    val totalWorkRules = StandardWorkRuleCategory.values().size + agreement.customWorkRules.size
                     Text(
-                        text = if (isMarathi) "$configuredRulesCount/12 खर्च नियम" else "$configuredRulesCount/12 rules set",
+                        text = if (isMarathi) "$totalWorkRules कामाचे नियम" else "$totalWorkRules work rules set",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -807,7 +742,11 @@ fun CreateAgreementWizardView(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
-            WizardProgressBar(currentStep = currentStep, isMarathi = isMarathi)
+            WizardProgressBar(
+                currentStep = currentStep,
+                isMarathi = isMarathi,
+                onStepClick = { viewModel.setWizardStep(it) }
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -867,8 +806,11 @@ fun CreateAgreementWizardView(
                         flow = flow,
                         isMarathi = isMarathi,
                         onProfitSharingChange = { o, p -> viewModel.setWizardProfitSharing(o, p) },
-                        onExpenseRuleChange = { cat, resp, o, p, notes -> viewModel.setWizardExpenseRule(cat, resp, o, p, notes) },
-                        onLabourRuleChange = { resp, o, p, notes -> viewModel.setWizardLabourRule(resp, o, p, notes) }
+                        onWorkDivisionRuleChange = { cat, payer -> viewModel.setWizardWorkDivisionRule(cat, payer) },
+                        onAddCustomWorkRule = { viewModel.addCustomWorkRule() },
+                        onUpdateCustomWorkRuleTitle = { id, title -> viewModel.updateCustomWorkRuleTitle(id, title) },
+                        onUpdateCustomWorkRulePayer = { id, payer -> viewModel.updateCustomWorkRulePayer(id, payer) },
+                        onRemoveCustomWorkRule = { id -> viewModel.removeCustomWorkRule(id) }
                     )
                 }
                 CreateAgreementStep.REVIEW -> {
@@ -926,9 +868,13 @@ fun CreateAgreementWizardView(
                 ) {
                     Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
+                    val actionLabel = when {
+                        flow.isSubmitting -> if (isMarathi) "जतन करत आहे..." else "Saving..."
+                        flow.isEditMode -> if (isMarathi) "बदल जतन करा" else "Save Changes"
+                        else -> if (isMarathi) "करार सक्रिय करा" else "Activate Agreement"
+                    }
                     Text(
-                        text = if (flow.isSubmitting) (if (isMarathi) "सक्रिय करत आहे..." else "Activating...")
-                        else (if (isMarathi) "करार सक्रिय करा" else "Activate Agreement"),
+                        text = actionLabel,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -949,7 +895,11 @@ fun CreateAgreementWizardView(
 }
 
 @Composable
-fun WizardProgressBar(currentStep: CreateAgreementStep, isMarathi: Boolean) {
+fun WizardProgressBar(
+    currentStep: CreateAgreementStep,
+    isMarathi: Boolean,
+    onStepClick: (CreateAgreementStep) -> Unit = {}
+) {
     val steps = listOf(
         CreateAgreementStep.SELECT_FARM to if (isMarathi) "०१. शेत" else "01. Farm",
         CreateAgreementStep.SELECT_PARTNER to if (isMarathi) "०२. बटाईदार" else "02. Partner",
@@ -966,7 +916,13 @@ fun WizardProgressBar(currentStep: CreateAgreementStep, isMarathi: Boolean) {
             steps.forEach { (step, label) ->
                 val isCurrent = step == currentStep
                 val isPassed = step.ordinal < currentStep.ordinal
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onStepClick(step) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = when {
@@ -1284,8 +1240,11 @@ fun Step4RulesConfiguration(
     flow: CreateAgreementFlowState,
     isMarathi: Boolean,
     onProfitSharingChange: (String, String) -> Unit,
-    onExpenseRuleChange: (ExpenseWorkCategory, ResponsibilityType, Double, Double, String) -> Unit,
-    onLabourRuleChange: (ResponsibilityType, Double, Double, String) -> Unit
+    onWorkDivisionRuleChange: (StandardWorkRuleCategory, WorkExpensePayer) -> Unit,
+    onAddCustomWorkRule: () -> Unit,
+    onUpdateCustomWorkRuleTitle: (String, String) -> Unit,
+    onUpdateCustomWorkRulePayer: (String, WorkExpensePayer) -> Unit,
+    onRemoveCustomWorkRule: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1352,235 +1311,220 @@ fun Step4RulesConfiguration(
 
         NumberedFormSection(
             number = 2,
-            title = if (isMarathi) "कामाची व खर्चाची जबाबदारी (Work Responsibility)" else "Work & Expense Responsibility",
-            description = if (isMarathi) "प्रत्येक कामासाठी मालक, बटाईदार किंवा दोघे (वाटणी) निवडा" else "Select Owner, Partner, or Both for each agricultural work category"
+            title = if (isMarathi) "कामाची व खर्चाची जबाबदारी (WORK DIVISION RULES)" else "WORK DIVISION RULES",
+            description = if (isMarathi) "या खर्चाची रक्कम कोण भरेल? (Who will pay for these expenses?)" else "Who will pay for these expenses?"
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ExpenseWorkCategory.values().forEach { category ->
-                    val rule = flow.expenseRules[category] ?: ExpenseResponsibilityRule(category = category.code)
-                    CategoryExpenseRuleCard(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                StandardWorkRuleCategory.values().forEachIndexed { index, category ->
+                    val currentPayer = flow.workDivisionRules[category] ?: category.defaultPayer
+                    StandardWorkRuleRow(
+                        number = index + 1,
                         category = category,
-                        rule = rule,
+                        selectedPayer = currentPayer,
                         isMarathi = isMarathi,
-                        onChange = { resp, o, p, notes ->
-                            onExpenseRuleChange(category, resp, o, p, notes)
-                        }
+                        onSelectPayer = { payer -> onWorkDivisionRuleChange(category, payer) }
+                    )
+                }
+
+                flow.customWorkRules.forEach { customRule ->
+                    CustomWorkRuleRow(
+                        rule = customRule,
+                        isMarathi = isMarathi,
+                        onTitleChange = { title -> onUpdateCustomWorkRuleTitle(customRule.id, title) },
+                        onSelectPayer = { payer -> onUpdateCustomWorkRulePayer(customRule.id, payer) },
+                        onDelete = { onRemoveCustomWorkRule(customRule.id) }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onAddCustomWorkRule,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_add_custom_work_rule")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isMarathi) "+ नवीन कामाचा नियम जोडा (ADD CUSTOM WORK RULE)" else "+ ADD CUSTOM WORK RULE",
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
-        }
-
-        NumberedFormSection(
-            number = 3,
-            title = if (isMarathi) "मजुरी जबाबदारी (Labour Responsibility)" else "Labour Responsibility",
-            description = if (isMarathi) "कामगारांच्या मजुरीचा भार कोणावर राहील" else "Assign default responsibility for daily farm labour"
-        ) {
-            CategoryLabourRuleCard(
-                labourRule = flow.labourRule,
-                isMarathi = isMarathi,
-                onChange = onLabourRuleChange
-            )
         }
     }
 }
 
 @Composable
-fun CategoryExpenseRuleCard(
-    category: ExpenseWorkCategory,
-    rule: ExpenseResponsibilityRule,
+fun StandardWorkRuleRow(
+    number: Int,
+    category: StandardWorkRuleCategory,
+    selectedPayer: WorkExpensePayer,
     isMarathi: Boolean,
-    onChange: (ResponsibilityType, Double, Double, String) -> Unit
+    onSelectPayer: (WorkExpensePayer) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("work_rule_${category.code}")
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (isMarathi) category.labelMr else category.labelEn,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
+                    text = category.emoji,
+                    style = MaterialTheme.typography.titleMedium
                 )
-                StatusBadge(
-                    text = when (rule.respTypeEnum) {
-                        ResponsibilityType.OWNER_FULL -> if (isMarathi) "मालक" else "Owner"
-                        ResponsibilityType.PARTNER_FULL -> if (isMarathi) "बटाईदार" else "Partner"
-                        ResponsibilityType.SHARED_PERCENTAGE -> "${rule.ownerPercentage.toInt()}:${rule.partnerPercentage.toInt()}"
-                        ResponsibilityType.UNCONFIGURED -> if (isMarathi) "अनिश्चित" else "Unset"
-                    },
-                    status = if (rule.respTypeEnum == ResponsibilityType.UNCONFIGURED) BadgeStatus.NEUTRAL else BadgeStatus.SUCCESS
+                Text(
+                    text = "$number. ${if (isMarathi) category.titleMr else category.titleEn}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            // Clear Selectable Responsibility Option Pills (Owner, Partner, Both, Unset)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    ResponsibilityType.OWNER_FULL to if (isMarathi) "मालक" else "Owner",
-                    ResponsibilityType.PARTNER_FULL to if (isMarathi) "बटाईदार" else "Partner",
-                    ResponsibilityType.SHARED_PERCENTAGE to if (isMarathi) "दोघे (Both)" else "Both",
-                    ResponsibilityType.UNCONFIGURED to if (isMarathi) "अनिश्चित" else "Unset"
-                ).forEach { (type, label) ->
-                    val isSelected = rule.respTypeEnum == type
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .clickable {
-                                when (type) {
-                                    ResponsibilityType.UNCONFIGURED -> onChange(type, 0.0, 0.0, rule.notes)
-                                    ResponsibilityType.OWNER_FULL -> onChange(type, 100.0, 0.0, rule.notes)
-                                    ResponsibilityType.PARTNER_FULL -> onChange(type, 0.0, 100.0, rule.notes)
-                                    ResponsibilityType.SHARED_PERCENTAGE -> onChange(type, 50.0, 50.0, rule.notes)
-                                }
-                            }
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center,
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            if (rule.respTypeEnum == ResponsibilityType.SHARED_PERCENTAGE) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = if (rule.ownerPercentage > 0) rule.ownerPercentage.toInt().toString() else "",
-                        onValueChange = {
-                            val v = it.toDoubleOrNull() ?: 0.0
-                            val partnerV = (100.0 - v).coerceAtLeast(0.0)
-                            onChange(rule.respTypeEnum, v, partnerV, rule.notes)
-                        },
-                        label = { Text(if (isMarathi) "मालक %" else "Owner %", style = MaterialTheme.typography.labelSmall) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = if (rule.partnerPercentage > 0) rule.partnerPercentage.toInt().toString() else "",
-                        onValueChange = {
-                            val v = it.toDoubleOrNull() ?: 0.0
-                            val ownerV = (100.0 - v).coerceAtLeast(0.0)
-                            onChange(rule.respTypeEnum, ownerV, v, rule.notes)
-                        },
-                        label = { Text(if (isMarathi) "बटाईदार %" else "Partner %", style = MaterialTheme.typography.labelSmall) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+            WorkPayerSegmentedToggle(
+                selectedPayer = selectedPayer,
+                isMarathi = isMarathi,
+                onSelectPayer = onSelectPayer
+            )
         }
     }
 }
 
 @Composable
-fun CategoryLabourRuleCard(
-    labourRule: com.example.data.model.batai.LabourResponsibilityRule,
+fun CustomWorkRuleRow(
+    rule: CustomWorkRule,
     isMarathi: Boolean,
-    onChange: (ResponsibilityType, Double, Double, String) -> Unit
+    onTitleChange: (String) -> Unit,
+    onSelectPayer: (WorkExpensePayer) -> Unit,
+    onDelete: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("custom_work_rule_${rule.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            listOf(
-                ResponsibilityType.OWNER_FULL to if (isMarathi) "मालक" else "Owner",
-                ResponsibilityType.PARTNER_FULL to if (isMarathi) "बटाईदार" else "Partner",
-                ResponsibilityType.SHARED_PERCENTAGE to if (isMarathi) "दोघे (Both)" else "Both",
-                ResponsibilityType.UNCONFIGURED to if (isMarathi) "अनिश्चित" else "Unset"
-            ).forEach { (type, label) ->
-                val isSelected = labourRule.respTypeEnum == type
-                Surface(
-                    shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .clickable {
-                            when (type) {
-                                ResponsibilityType.UNCONFIGURED -> onChange(type, 0.0, 0.0, labourRule.notes)
-                                ResponsibilityType.OWNER_FULL -> onChange(type, 100.0, 0.0, labourRule.notes)
-                                ResponsibilityType.PARTNER_FULL -> onChange(type, 0.0, 100.0, labourRule.notes)
-                                ResponsibilityType.SHARED_PERCENTAGE -> onChange(type, 50.0, 50.0, labourRule.notes)
-                            }
-                        }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "📌",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                OutlinedTextField(
+                    value = rule.title,
+                    onValueChange = onTitleChange,
+                    placeholder = {
+                        Text(
+                            if (isMarathi) "कामाचे नाव (उदा. ताडपत्री, पोती)" else "CUSTOM WORK (e.g. BAGGS FOR STORAGES, TADPATRI)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = if (isMarathi) "हटवा" else "Delete Custom Rule",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
-        }
 
-        if (labourRule.respTypeEnum == ResponsibilityType.SHARED_PERCENTAGE) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            WorkPayerSegmentedToggle(
+                selectedPayer = rule.payerEnum,
+                isMarathi = isMarathi,
+                onSelectPayer = onSelectPayer
+            )
+        }
+    }
+}
+
+@Composable
+fun WorkPayerSegmentedToggle(
+    selectedPayer: WorkExpensePayer,
+    isMarathi: Boolean,
+    onSelectPayer: (WorkExpensePayer) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        WorkExpensePayer.values().forEach { payer ->
+            val isSelected = selectedPayer == payer
+            val label = when (payer) {
+                WorkExpensePayer.OWNER -> if (isMarathi) "OWNER (मालक)" else "OWNER"
+                WorkExpensePayer.PARTNER -> if (isMarathi) "PARTNER (बटाईदार)" else "PARTNER"
+                WorkExpensePayer.BOTH -> if (isMarathi) "BOTH (दोघे)" else "BOTH"
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelectPayer(payer) }
             ) {
-                OutlinedTextField(
-                    value = if (labourRule.ownerPercentage > 0) labourRule.ownerPercentage.toInt().toString() else "",
-                    onValueChange = {
-                        val v = it.toDoubleOrNull() ?: 0.0
-                        val partnerV = (100.0 - v).coerceAtLeast(0.0)
-                        onChange(labourRule.respTypeEnum, v, partnerV, labourRule.notes)
-                    },
-                    label = { Text(if (isMarathi) "मालक %" else "Owner %", style = MaterialTheme.typography.labelSmall) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = if (labourRule.partnerPercentage > 0) labourRule.partnerPercentage.toInt().toString() else "",
-                    onValueChange = {
-                        val v = it.toDoubleOrNull() ?: 0.0
-                        val ownerV = (100.0 - v).coerceAtLeast(0.0)
-                        onChange(labourRule.respTypeEnum, ownerV, v, labourRule.notes)
-                    },
-                    label = { Text(if (isMarathi) "बटाईदार %" else "Partner %", style = MaterialTheme.typography.labelSmall) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -1606,7 +1550,7 @@ fun Step5ReviewAndActivate(
         NumberedFormSection(
             number = 1,
             title = if (isMarathi) "कराराची अंतिम पडताळणी" else "Agreement Summary",
-            description = if (isMarathi) "सर्व अटी तपासा आणि करार सक्रिय करा" else "Verify all terms before activating this Batai agreement"
+            description = if (isMarathi) "सर्व अटी तपासा आणि करार जतन करा" else "Verify all terms before saving this Batai agreement"
         ) {
             ReviewItemRow(
                 label = if (isMarathi) "शेत (Farm):" else "Farm:",
@@ -1634,43 +1578,59 @@ fun Step5ReviewAndActivate(
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             Text(
-                text = if (isMarathi) "निश्चित केलेले खर्च नियम:" else "Configured Expense Rules:",
+                text = if (isMarathi) "कामाची व खर्चाची जबाबदारी (Work Division Rules):" else "Work Division Rules:",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold
             )
 
-            val configuredRules = flow.expenseRules.filter { it.value.respTypeEnum != ResponsibilityType.UNCONFIGURED }
-            if (configuredRules.isEmpty()) {
-                Text(
-                    text = if (isMarathi) "कोणतेही खर्च नियम निश्चित केलेले नाहीत (सर्व अनिश्चित)" else "No expense rules configured (all left unconfigured).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                configuredRules.forEach { (cat, rule) ->
-                    val respText = when (rule.respTypeEnum) {
-                        ResponsibilityType.OWNER_FULL -> if (isMarathi) "१००% मालक" else "100% Owner"
-                        ResponsibilityType.PARTNER_FULL -> if (isMarathi) "१००% बटाई" else "100% Partner"
-                        ResponsibilityType.SHARED_PERCENTAGE -> "${rule.ownerPercentage.toInt()}% : ${rule.partnerPercentage.toInt()}%"
-                        ResponsibilityType.UNCONFIGURED -> if (isMarathi) "अनिश्चित" else "Unconfigured"
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (isMarathi) cat.labelMr else cat.labelEn,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = respText,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+            StandardWorkRuleCategory.values().forEach { cat ->
+                val payer = flow.workDivisionRules[cat] ?: cat.defaultPayer
+                val respText = when (payer) {
+                    WorkExpensePayer.OWNER -> if (isMarathi) "मालक (OWNER)" else "OWNER"
+                    WorkExpensePayer.PARTNER -> if (isMarathi) "बटाईदार (PARTNER)" else "PARTNER"
+                    WorkExpensePayer.BOTH -> if (isMarathi) "दोघे (BOTH)" else "BOTH"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${cat.emoji} ${if (isMarathi) cat.titleMr else cat.titleEn}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = respText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            flow.customWorkRules.filter { it.title.isNotBlank() }.forEach { customRule ->
+                val respText = when (customRule.payerEnum) {
+                    WorkExpensePayer.OWNER -> if (isMarathi) "मालक (OWNER)" else "OWNER"
+                    WorkExpensePayer.PARTNER -> if (isMarathi) "बटाईदार (PARTNER)" else "PARTNER"
+                    WorkExpensePayer.BOTH -> if (isMarathi) "दोघे (BOTH)" else "BOTH"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "📌 ${customRule.title.uppercase()}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = respText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -1955,6 +1915,7 @@ fun AgreementDetailDialog(
     plots: List<Plot>,
     isMarathi: Boolean,
     onDismiss: () -> Unit,
+    onEditClick: () -> Unit = {},
     onEndClick: () -> Unit,
     onCancelClick: () -> Unit
 ) {
@@ -1998,18 +1959,18 @@ fun AgreementDetailDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 Text(
-                    text = if (isMarathi) "खर्च जबाबदारी नियम:" else "Expense Responsibility Rules:",
+                    text = if (isMarathi) "कामाची व खर्चाची जबाबदारी (Work Division Rules):" else "Work Division Rules:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
 
-                agreement.expenseRules.forEach { rule ->
-                    val respLabel = when (rule.respTypeEnum) {
-                        ResponsibilityType.OWNER_FULL -> if (isMarathi) "१००% मालक" else "100% Owner"
-                        ResponsibilityType.PARTNER_FULL -> if (isMarathi) "१००% बटाईदार" else "100% Partner"
-                        ResponsibilityType.SHARED_PERCENTAGE -> "${rule.ownerPercentage.toInt()}% : ${rule.partnerPercentage.toInt()}%"
-                        ResponsibilityType.UNCONFIGURED -> if (isMarathi) "अनिश्चित" else "Unconfigured"
+                StandardWorkRuleCategory.values().forEach { cat ->
+                    val payer = agreement.resolvePayerForActivity(cat.code) ?: cat.defaultPayer
+                    val respLabel = when (payer) {
+                        WorkExpensePayer.OWNER -> if (isMarathi) "मालक (OWNER)" else "OWNER"
+                        WorkExpensePayer.PARTNER -> if (isMarathi) "बटाईदार (PARTNER)" else "PARTNER"
+                        WorkExpensePayer.BOTH -> if (isMarathi) "दोघे (BOTH)" else "BOTH"
                     }
                     Row(
                         modifier = Modifier
@@ -2018,7 +1979,32 @@ fun AgreementDetailDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (isMarathi) rule.categoryEnum.labelMr else rule.categoryEnum.labelEn,
+                            text = "${cat.emoji} ${if (isMarathi) cat.titleMr else cat.titleEn}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = respLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                agreement.customWorkRules.forEach { customRule ->
+                    val respLabel = when (customRule.payerEnum) {
+                        WorkExpensePayer.OWNER -> if (isMarathi) "मालक (OWNER)" else "OWNER"
+                        WorkExpensePayer.PARTNER -> if (isMarathi) "बटाईदार (PARTNER)" else "PARTNER"
+                        WorkExpensePayer.BOTH -> if (isMarathi) "दोघे (BOTH)" else "BOTH"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "📌 ${customRule.title.uppercase()}",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
@@ -2041,8 +2027,18 @@ fun AgreementDetailDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isMarathi) "बंद करा" else "Close")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onEditClick,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isMarathi) "करार बदला" else "Edit Full Agreement")
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(if (isMarathi) "बंद करा" else "Close")
+                }
             }
         }
     )

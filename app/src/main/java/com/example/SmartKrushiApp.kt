@@ -111,5 +111,58 @@ class SmartKrushiApp : Application() {
                 Log.w(TAG, "Firestore settings already applied or unavailable in test environment: ${e.message}")
             }
         }
+
+        data class FirebaseDiagnosticSnapshot(
+            val isInitialized: Boolean,
+            val appName: String,
+            val projectId: String,
+            val apiKeyPrefix: String,
+            val fullApiKeyMatchesExpected: Boolean,
+            val projectIdMatchesExpected: Boolean,
+            val applicationId: String,
+            val storageBucket: String,
+            val gcmSenderId: String,
+            val packageName: String,
+            val firestoreDatabaseId: String,
+            val persistenceConfigured: Boolean,
+            val expectedProjectId: String = EXPECTED_PROJECT_ID,
+            val expectedApiKeyPrefix: String = "${EXPECTED_API_KEY.take(10)}...${EXPECTED_API_KEY.takeLast(4)}"
+        ) {
+            val isProductionCredentialsVerified: Boolean
+                get() = isInitialized && fullApiKeyMatchesExpected && projectIdMatchesExpected
+        }
+
+        fun getDiagnosticSnapshot(context: Context): FirebaseDiagnosticSnapshot {
+            ensureFirebaseInitialized(context)
+            val appContext = context.applicationContext ?: context
+            val defaultApp = runCatching { FirebaseApp.getInstance() }.getOrNull()
+                ?: FirebaseApp.getApps(appContext).firstOrNull()
+            val options = defaultApp?.options
+            val rawApiKey = options?.apiKey.orEmpty()
+            val maskedApiKey = when {
+                rawApiKey.length >= 14 -> "${rawApiKey.take(10)}...${rawApiKey.takeLast(4)}"
+                rawApiKey.isNotBlank() -> "${rawApiKey.take(6)}..."
+                else -> "MISSING"
+            }
+            val actualProjectId = options?.projectId.orEmpty().ifBlank { "MISSING" }
+            val dbId = runCatching {
+                context.getString(R.string.firestore_database_id).ifBlank { "(default)" }
+            }.getOrDefault("(default)")
+
+            return FirebaseDiagnosticSnapshot(
+                isInitialized = defaultApp != null,
+                appName = defaultApp?.name ?: "UNINITIALIZED",
+                projectId = actualProjectId,
+                apiKeyPrefix = maskedApiKey,
+                fullApiKeyMatchesExpected = rawApiKey == EXPECTED_API_KEY,
+                projectIdMatchesExpected = actualProjectId == EXPECTED_PROJECT_ID,
+                applicationId = options?.applicationId.orEmpty().ifBlank { "MISSING" },
+                storageBucket = options?.storageBucket.orEmpty().ifBlank { "MISSING" },
+                gcmSenderId = options?.gcmSenderId.orEmpty().ifBlank { "MISSING" },
+                packageName = appContext.packageName,
+                firestoreDatabaseId = dbId,
+                persistenceConfigured = firestoreConfigured
+            )
+        }
     }
 }

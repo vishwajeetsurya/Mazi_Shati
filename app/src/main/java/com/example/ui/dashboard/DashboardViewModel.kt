@@ -43,7 +43,15 @@ data class DashboardSummaryUiState(
     val totalIncome: Double = 0.0,
     val totalExpense: Double = 0.0,
     val netProfit: Double = 0.0,
+    val ownerIncome: Double = 0.0,
+    val ownerExpense: Double = 0.0,
+    val ownerNetProfit: Double = 0.0,
+    val bataiIncome: Double = 0.0,
+    val bataiExpense: Double = 0.0,
+    val bataiNetProfit: Double = 0.0,
     val farmsCount: Int = 0,
+    val ownerFarmsCount: Int = 0,
+    val bataiFarmsCount: Int = 0,
     val activeCropsCount: Int = 0,
     val workersCount: Int = 0,
     val totalAcres: Double = 0.0,
@@ -115,8 +123,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 val activeCrops = crops.filter { !it.isArchived }
                 val activeWorkers = workers.filter { it.isActive }
 
+                val bataiFarmIds = activeFarms
+                    .filter { it.managementType == "PARTNER_MANAGED" }
+                    .map { it.id }
+                    .toSet()
+
                 val totalIncomeRupees = activeSales.sumOf { it.totalAmountRupees }
                 val totalExpenseRupees = activeExpenses.sumOf { it.amountRupees }
+
+                val bataiIncomeRupees = activeSales
+                    .filter { it.farmId in bataiFarmIds || !it.bataiAgreementId.isNullOrBlank() }
+                    .sumOf { it.totalAmountRupees }
+                val ownerIncomeRupees = (totalIncomeRupees - bataiIncomeRupees).coerceAtLeast(0.0)
+
+                val bataiExpenseRupees = activeExpenses
+                    .filter { it.farmId in bataiFarmIds }
+                    .sumOf { it.amountRupees }
+                val ownerExpenseRupees = (totalExpenseRupees - bataiExpenseRupees).coerceAtLeast(0.0)
 
                 val expenseActivities = activeExpenses.map { exp ->
                     DashboardActivityItem(
@@ -160,7 +183,15 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     totalIncome = totalIncomeRupees,
                     totalExpense = totalExpenseRupees,
                     netProfit = totalIncomeRupees - totalExpenseRupees,
+                    ownerIncome = ownerIncomeRupees,
+                    ownerExpense = ownerExpenseRupees,
+                    ownerNetProfit = ownerIncomeRupees - ownerExpenseRupees,
+                    bataiIncome = bataiIncomeRupees,
+                    bataiExpense = bataiExpenseRupees,
+                    bataiNetProfit = bataiIncomeRupees - bataiExpenseRupees,
                     farmsCount = activeFarms.size,
+                    ownerFarmsCount = activeFarms.size - bataiFarmIds.size,
+                    bataiFarmsCount = bataiFarmIds.size,
                     activeCropsCount = activeCrops.size,
                     workersCount = activeWorkers.size,
                     totalAcres = totalAcres,

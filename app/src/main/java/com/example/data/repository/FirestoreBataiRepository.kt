@@ -271,7 +271,8 @@ class FirestoreBataiRepository(
         ownerId: String,
         farmId: String,
         scope: AssignmentScope,
-        selectedPlotIds: List<String>
+        selectedPlotIds: List<String>,
+        excludeAssignmentId: String? = null
     ) {
         if (scope == AssignmentScope.SELECTED_PLOTS && selectedPlotIds.isEmpty()) {
             throw IllegalArgumentException("Please select at least one plot for plot-scoped assignment.")
@@ -289,9 +290,11 @@ class FirestoreBataiRepository(
         val activeAssignments = activeAssignmentsSnap?.documents?.mapNotNull { doc ->
             if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
             else doc.toObject(PartnerAssignment::class.java)?.copy(id = doc.id)
-        }?.filter { it.farmId == farmId && it.status == AgreementStatus.ACTIVE.name } ?: emptyList()
-
-
+        }?.filter {
+            it.farmId == farmId &&
+                it.status == AgreementStatus.ACTIVE.name &&
+                (excludeAssignmentId.isNullOrBlank() || it.id != excludeAssignmentId)
+        } ?: emptyList()
 
         for (active in activeAssignments) {
             if (active.scopeEnum == AssignmentScope.ENTIRE_FARM) {
@@ -372,6 +375,75 @@ class FirestoreBataiRepository(
             return Pair(assignmentRef.id, agreementRef.id)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "users/$ownerId/assignments/${assignmentRef.id}")
+            throw e
+        }
+    }
+
+    suspend fun updateAssignmentWithAgreement(
+        ownerId: String,
+        assignmentId: String,
+        agreementId: String,
+        assignment: PartnerAssignment,
+        agreement: BataiAgreement
+    ) {
+        require(ownerId.isNotBlank() && agreementId.isNotBlank()) { "Valid IDs required" }
+        val validationErr = agreement.validate()
+        if (validationErr != null) {
+            throw IllegalArgumentException(validationErr)
+        }
+
+        val batch = firestore.batch()
+        val effectiveAssignmentId = if (assignmentId.isNotBlank()) {
+            assignmentId
+        } else {
+            firestore.collection("users").document(ownerId).collection("assignments").document().id
+        }
+
+        val assignmentRef = firestore.collection("users")
+            .document(ownerId)
+            .collection("assignments")
+            .document(effectiveAssignmentId)
+
+        val agreementRef = firestore.collection("users")
+            .document(ownerId)
+            .collection("agreements")
+            .document(agreementId)
+
+        val finalAssignment = assignment.copy(
+            id = effectiveAssignmentId,
+            ownerId = ownerId,
+            updatedAt = null
+        )
+
+        val finalAgreement = agreement.copy(
+            id = agreementId,
+            ownerId = ownerId,
+            assignmentId = effectiveAssignmentId,
+            farmId = assignment.farmId,
+            partnerId = assignment.partnerId,
+            partnerName = assignment.partnerName,
+            scope = assignment.scope,
+            applicablePlotIds = assignment.selectedPlotIds,
+            updatedAt = null
+        )
+
+        batch.set(assignmentRef, finalAssignment)
+        batch.set(agreementRef, finalAgreement)
+
+        val farmRef = firestore.collection("users")
+            .document(ownerId)
+            .collection("farms")
+            .document(assignment.farmId)
+        batch.set(
+            farmRef,
+            mapOf("managementType" to FarmManagementType.PARTNER_MANAGED.name, "updatedAt" to FieldValue.serverTimestamp()),
+            SetOptions.merge()
+        )
+
+        try {
+            withTimeoutOrNull(2500L) { batch.commit().await() }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$ownerId/agreements/$agreementId")
             throw e
         }
     }

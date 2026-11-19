@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -167,14 +169,6 @@ fun FarmCropScreen(
                 onBackClick = onBackClick,
                 onAddFarmClick = { viewModel.startCreateFarmFlow() }
             )
-        },
-        floatingActionButton = {
-            if (state.currentTab == FarmViewTab.FARMS && state.farms.isNotEmpty()) {
-                KrushiFloatingActionButton(
-                    onClick = { viewModel.startCreateFarmFlow() },
-                    text = if (isMarathi) "नवीन शेत" else "Add Farm"
-                )
-            }
         }
     ) { innerPadding ->
         Column(
@@ -187,7 +181,7 @@ fun FarmCropScreen(
                     currentTab = state.currentTab,
                     farmsCount = state.farms.size,
                     plotsCount = state.plots.size,
-                    sessionsCount = state.sessions.size,
+                    sessionsCount = state.allSessions.size.coerceAtLeast(state.sessions.size),
                     language = state.language,
                     onSelectTab = { viewModel.selectTab(it) }
                 )
@@ -449,16 +443,18 @@ fun FarmCropScreen(
         )
     }
 
-    // Edit Farm Dialog with Numbered Form Sections
+    // Edit Farm Dialog with Emerald Card Theme (No Village field, strictly 2 management options: Owner vs Bataidar)
     farmToEdit?.let { farm ->
         var editName by remember(farm.id) { mutableStateOf(farm.farmName) }
         var editArea by remember(farm.id) { mutableStateOf(farm.totalArea.toString()) }
-        var editLocation by remember(farm.id) { mutableStateOf(farm.location) }
+        var editManagementType by remember(farm.id) {
+            mutableStateOf(FarmManagementType.fromString(farm.managementType))
+        }
         var editNotes by remember(farm.id) { mutableStateOf(farm.notes) }
         AlertDialog(
             onDismissRequest = { farmToEdit = null },
             shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
                     text = if (isMarathi) "शेत संपादित करा" else "Edit Farm",
@@ -475,15 +471,16 @@ fun FarmCropScreen(
                         OutlinedTextField(
                             value = editName,
                             onValueChange = { editName = it },
-                            label = { Text("Farm Name") },
+                            label = { Text(if (isMarathi) "शेताचे नाव" else "Farm Name") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
-                            value = editLocation,
-                            onValueChange = { editLocation = it },
-                            label = { Text("Location / Gat No.") },
+                            value = editArea,
+                            onValueChange = { editArea = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text(if (isMarathi) "एकूण क्षेत्र (${farm.areaUnit})" else "Total Area (${farm.areaUnit})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -491,20 +488,59 @@ fun FarmCropScreen(
                     }
                     NumberedFormSection(
                         number = 2,
-                        title = if (isMarathi) "जमीन तपशील" else "Land Details"
+                        title = if (isMarathi) "व्यवस्थापन प्रकार" else "Management Type"
                     ) {
-                        OutlinedTextField(
-                            value = editArea,
-                            onValueChange = { editArea = it },
-                            label = { Text("Total Area (${farm.areaUnit})") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(
+                                FarmManagementType.OWNER_MANAGED to (if (isMarathi) "मालक (Owner)" else "Owner"),
+                                FarmManagementType.PARTNER_MANAGED to (if (isMarathi) "बटाईदार (Bataidar)" else "Bataidar")
+                            ).forEach { (type, label) ->
+                                val selected = editManagementType == type
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { editManagementType = type },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = editNotes,
                             onValueChange = { editNotes = it },
-                            label = { Text("Notes") },
+                            label = { Text(if (isMarathi) "नोंदी" else "Notes") },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -520,7 +556,8 @@ fun FarmCropScreen(
                                 farm.copy(
                                     farmName = editName.trim(),
                                     totalArea = areaVal,
-                                    location = editLocation.trim(),
+                                    location = "",
+                                    managementType = editManagementType.name,
                                     notes = editNotes.trim()
                                 )
                             )
@@ -620,18 +657,30 @@ fun FarmCropScreen(
         )
     }
 
-    // Edit Crop Dialog with Numbered Form Sections
+    // Edit Crop Dialog with Crop Selector (never locked to plot), Clickable Date of Sowing, and Editable Maturity Days
     cropToEdit?.let { crop ->
+        val context = LocalContext.current
+        val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+        var editCropId by remember(crop.id) { mutableStateOf(crop.cropId) }
         var editName by remember(crop.id) { mutableStateOf(crop.cropName) }
         var editVariety by remember(crop.id) { mutableStateOf(crop.variety) }
         var editArea by remember(crop.id) { mutableStateOf(crop.allocatedArea.toString()) }
+        var editSowingMillis by remember(crop.id) {
+            mutableStateOf(if (crop.sowingDateMillis > 0L) crop.sowingDateMillis else System.currentTimeMillis())
+        }
+        var editDurationText by remember(crop.id) {
+            mutableStateOf(crop.expectedDurationDays.coerceAtLeast(1).toString())
+        }
+        val computedDurationDays = editDurationText.toIntOrNull()?.coerceAtLeast(1) ?: crop.expectedDurationDays.coerceAtLeast(1)
+        val computedHarvestMillis = editSowingMillis + (computedDurationDays.toLong() * 86_400_000L)
+
         AlertDialog(
             onDismissRequest = { cropToEdit = null },
             shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
-                    text = if (isMarathi) "पीक संपादित करा" else "Edit Crop",
+                    text = if (isMarathi) "पीक संपादित करा" else "Edit Crop Plan",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -642,18 +691,54 @@ fun FarmCropScreen(
                         number = 1,
                         title = if (isMarathi) "पीक माहिती" else "Crop Information"
                     ) {
+                        var cropMenuExpanded by remember { mutableStateOf(false) }
+                        @OptIn(ExperimentalMaterial3Api::class)
+                        ExposedDropdownMenuBox(
+                            expanded = cropMenuExpanded,
+                            onExpandedChange = { cropMenuExpanded = !cropMenuExpanded }
+                        ) {
+                            OutlinedTextField(
+                                value = editName,
+                                onValueChange = { editName = it },
+                                label = { Text(if (isMarathi) "पीक निवडा किंवा नाव टाका" else "Select or Enter Crop") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropMenuExpanded) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = cropMenuExpanded,
+                                onDismissRequest = { cropMenuExpanded = false }
+                            ) {
+                                StandardCropCatalog.crops.forEach { stdCrop ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (isMarathi) "${stdCrop.nameMr} (${stdCrop.nameEn})" else stdCrop.nameEn) },
+                                        onClick = {
+                                            editCropId = stdCrop.id
+                                            editName = stdCrop.nameEn
+                                            editVariety = stdCrop.defaultVariety
+                                            editDurationText = stdCrop.typicalDurationDays.toString()
+                                            cropMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         OutlinedTextField(
-                            value = editName,
-                            onValueChange = { editName = it },
-                            label = { Text("Crop Name") },
+                            value = editVariety,
+                            onValueChange = { editVariety = it },
+                            label = { Text(if (isMarathi) "वाण (Variety)" else "Variety") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
-                            value = editVariety,
-                            onValueChange = { editVariety = it },
-                            label = { Text("Variety") },
+                            value = editArea,
+                            onValueChange = { editArea = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text(if (isMarathi) "लागवड क्षेत्र (${crop.unit})" else "Allocated Area (${crop.unit})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -661,16 +746,53 @@ fun FarmCropScreen(
                     }
                     NumberedFormSection(
                         number = 2,
-                        title = if (isMarathi) "लागवड क्षेत्र" else "Cultivation Area"
+                        title = if (isMarathi) "पेरणी आणि काढणी वेळापत्रक" else "Sowing & Maturity Schedule"
                     ) {
+                        ClickableDateField(
+                            label = if (isMarathi) "पेरणी दिनांक" else "Date of Sowing",
+                            formattedDate = formatSafeDate(editSowingMillis, dateFormat),
+                            onClick = {
+                                val cal = Calendar.getInstance().apply { timeInMillis = editSowingMillis }
+                                DatePickerDialog(
+                                    context,
+                                    { _, year, month, dayOfMonth ->
+                                        val selectedCal = Calendar.getInstance().apply { set(year, month, dayOfMonth) }
+                                        editSowingMillis = selectedCal.timeInMillis
+                                    },
+                                    cal.get(Calendar.YEAR),
+                                    cal.get(Calendar.MONTH),
+                                    cal.get(Calendar.DAY_OF_MONTH)
+                                ).show()
+                            }
+                        )
                         OutlinedTextField(
-                            value = editArea,
-                            onValueChange = { editArea = it },
-                            label = { Text("Allocated Area (${crop.unit})") },
+                            value = editDurationText,
+                            onValueChange = { input ->
+                                editDurationText = input.filter { it.isDigit() }.take(4)
+                            },
+                            label = { Text(if (isMarathi) "पक्वतेसाठी लागणारे दिवस (Maturity Days)" else "Days Required for Maturity") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isMarathi) "अपेक्षित काढणी दिनांक:" else "Expected Date of Harvest:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = formatSafeDate(computedHarvestMillis, dateFormat),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             },
@@ -681,9 +803,13 @@ fun FarmCropScreen(
                         if (editName.isNotBlank() && areaVal > 0) {
                             viewModel.updateCropDetails(
                                 crop.copy(
+                                    cropId = editCropId.ifBlank { editName.lowercase().replace(" ", "_") },
                                     cropName = editName.trim(),
                                     variety = editVariety.trim(),
-                                    allocatedArea = areaVal
+                                    allocatedArea = areaVal,
+                                    sowingDateMillis = editSowingMillis,
+                                    expectedDurationDays = computedDurationDays,
+                                    expectedHarvestDateMillis = computedHarvestMillis
                                 )
                             )
                             cropToEdit = null
@@ -1053,12 +1179,12 @@ fun FarmInfoStepView(
             }
         }
 
-        // 01 — Farm Information
+        // 01 — Farm Information (Village input removed per design specification)
         item {
             NumberedFormSection(
                 number = 1,
                 title = if (isMarathi) "शेत माहिती (Farm Information)" else "Farm Information",
-                description = if (isMarathi) "शेताचे नाव आणि गाव / गट क्रमांक" else "Enter your farm name and village or Gat number"
+                description = if (isMarathi) "तुमच्या शेताचे नाव प्रविष्ट करा" else "Enter your farm name"
             ) {
                 OutlinedTextField(
                     value = flow.farmName,
@@ -1073,19 +1199,6 @@ fun FarmInfoStepView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("farm_name_input"),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true
-                )
-
-                OutlinedTextField(
-                    value = flow.location,
-                    onValueChange = { viewModel.onLocationChange(it) },
-                    label = { Text(strings.locationLabel) },
-                    placeholder = { Text("Village / Gat Number e.g. Baramati 142/2") },
-                    leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("farm_location_input"),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true
                 )
@@ -1171,18 +1284,50 @@ fun FarmInfoStepView(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilterChip(
-                        selected = flow.managementType == FarmManagementType.OWNER_MANAGED,
-                        onClick = { viewModel.onManagementTypeChange(FarmManagementType.OWNER_MANAGED) },
-                        label = { Text(strings.ownerManaged) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = flow.managementType == FarmManagementType.PARTNER_MANAGED,
-                        onClick = { viewModel.onManagementTypeChange(FarmManagementType.PARTNER_MANAGED) },
-                        label = { Text(strings.partnerManaged) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    listOf(
+                        FarmManagementType.OWNER_MANAGED to (if (isMarathi) "मालक (Owner)" else "Owner"),
+                        FarmManagementType.PARTNER_MANAGED to (if (isMarathi) "बटाईदार (Bataidar)" else "Bataidar")
+                    ).forEach { (type, label) ->
+                        val isSelected = flow.managementType == type
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { viewModel.onManagementTypeChange(type) }
+                                .testTag(
+                                    if (type == FarmManagementType.OWNER_MANAGED) "mgmt_owner_chip"
+                                    else "mgmt_bataidar_chip"
+                                ),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Default.Check else if (type == FarmManagementType.OWNER_MANAGED) Icons.Default.Agriculture else Icons.Default.Handshake,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Surface(
@@ -1509,41 +1654,51 @@ fun CropPlanningStepView(
                     }
                 }
 
-                // Sowing Date Picker
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            val cal = Calendar.getInstance().apply { timeInMillis = flow.sowingDateMillis }
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, dayOfMonth ->
-                                    val selectedCal = Calendar.getInstance().apply { set(year, month, dayOfMonth) }
-                                    viewModel.onSowingDateChange(selectedCal.timeInMillis)
-                                },
-                                cal.get(Calendar.YEAR),
-                                cal.get(Calendar.MONTH),
-                                cal.get(Calendar.DAY_OF_MONTH)
-                            ).show()
+                if (flow.plots.isNotEmpty()) {
+                    Text(
+                        text = if (isMarathi) "प्लॉट निवडा (सर्व पिके उपलब्ध राहतील)" else "Select Target Plot (Any crop can be planned on any plot)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilterChips(
+                        items = listOf("WHOLE_FARM") + flow.plots.map { it.id },
+                        selectedItem = flow.selectedPlotId ?: "WHOLE_FARM",
+                        itemLabel = { id ->
+                            if (id == "WHOLE_FARM") {
+                                if (isMarathi) "संपूर्ण शेत (${flow.totalArea} ${flow.areaUnit.labelEn})" else "Whole Farm (${flow.totalArea} ${flow.areaUnit.labelEn})"
+                            } else {
+                                val p = flow.plots.firstOrNull { it.id == id }
+                                if (p != null) "${p.name} (${p.area} ${p.unit.labelEn})" else id
+                            }
                         },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.sowingDateLabel + ":", fontWeight = FontWeight.SemiBold)
+                        onItemSelected = { id ->
+                            viewModel.onSelectCreateFlowPlot(if (id == "WHOLE_FARM") null else id)
                         }
-                        Text(dateFormat.format(Date(flow.sowingDateMillis)), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
+                    )
                 }
+
+                // Sowing Date Picker — Clickable Box wrapping disabled OutlinedTextField so taps never get swallowed
+                ClickableDateField(
+                    label = strings.sowingDateLabel,
+                    formattedDate = formatSafeDate(flow.sowingDateMillis, dateFormat),
+                    testTag = "sowing_date_picker",
+                    onClick = {
+                        val cal = Calendar.getInstance().apply {
+                            timeInMillis = if (flow.sowingDateMillis > 0L) flow.sowingDateMillis else System.currentTimeMillis()
+                        }
+                        DatePickerDialog(
+                            context,
+                            { _, year, month, dayOfMonth ->
+                                val selectedCal = Calendar.getInstance().apply { set(year, month, dayOfMonth) }
+                                viewModel.onSowingDateChange(selectedCal.timeInMillis)
+                            },
+                            cal.get(Calendar.YEAR),
+                            cal.get(Calendar.MONTH),
+                            cal.get(Calendar.DAY_OF_MONTH)
+                        ).show()
+                    }
+                )
 
                 Text(strings.cropModeLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1569,9 +1724,9 @@ fun CropPlanningStepView(
                 NumberedFormSection(
                     number = 2,
                     title = if (isMarathi) "पीक निवड आणि लागवड तपशील (Cultivation Details)" else "Crop Selection & Cultivation Details",
-                    description = if (isMarathi) "२-स्तंभ ग्रीडमधून पीक निवडा आणि क्षेत्रफळ टाका" else "Select a crop from the 2-column grid and enter variety & area"
+                    description = if (isMarathi) "२-स्तंभ ग्रीडमधून पीक निवडा आणि क्षेत्रफळ टाका" else "Select any crop from the 2-column grid and enter variety & area"
                 ) {
-                    // 2-Column Crop Selection Grid (Section 4.3)
+                    // 2-Column Crop Selection Grid (never locked to plot)
                     CropTwoColumnSelectorGrid(
                         crops = StandardCropCatalog.crops,
                         selectedCropId = flow.singleCrop.cropId,
@@ -1604,9 +1759,27 @@ fun CropPlanningStepView(
             item {
                 NumberedFormSection(
                     number = 3,
-                    title = if (isMarathi) "अतिरिक्त तपशील (Additional Details)" else "Additional Harvest Details",
-                    description = if (isMarathi) "अपेक्षित काढणी दिनांक आणि कालावधी" else "Estimated crop duration and expected harvest window"
+                    title = if (isMarathi) "अतिरिक्त तपशील (Additional Details)" else "Maturity & Expected Harvest Details",
+                    description = if (isMarathi) "पक्वतेचे दिवस बदला — अपेक्षित काढणी दिनांक आपोआप मोजला जाईल" else "Edit maturity days to automatically recalculate expected harvest date"
                 ) {
+                    OutlinedTextField(
+                        value = if (flow.singleCrop.expectedDurationDays > 0) flow.singleCrop.expectedDurationDays.toString() else "",
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() }.take(4)
+                            viewModel.onSingleCropDurationChange(clean.toIntOrNull() ?: 0)
+                        },
+                        label = {
+                            Text(if (isMarathi) "पक्वतेसाठी लागणारे दिवस (Days Required for Maturity)" else "Days Required for Maturity / Harvest")
+                        },
+                        placeholder = { Text("e.g. 100") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("single_crop_maturity_days_input")
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1615,7 +1788,7 @@ fun CropPlanningStepView(
                         Column {
                             Text(strings.expectedHarvestLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                dateFormat.format(Date(flow.singleCrop.expectedHarvestDateMillis)),
+                                formatSafeDate(flow.singleCrop.expectedHarvestDateMillis, dateFormat),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -1634,7 +1807,7 @@ fun CropPlanningStepView(
                 NumberedFormSection(
                     number = 1,
                     title = if (isMarathi) "मुख्य पीक (01 — Main Crop)" else "Main Crop",
-                    description = if (isMarathi) "मुख्य पीक निवडा आणि त्याचे क्षेत्रफळ ठरवा" else "Select primary crop and allocated area"
+                    description = if (isMarathi) "मुख्य पीक निवडा आणि त्याचे क्षेत्रफळ ठरवा" else "Select primary crop, allocated area, and maturity days"
                 ) {
                     CropTwoColumnSelectorGrid(
                         crops = StandardCropCatalog.crops,
@@ -1655,13 +1828,26 @@ fun CropPlanningStepView(
                         )
                         OutlinedTextField(
                             value = flow.intercropMain.variety,
-                            onValueChange = {},
+                            onValueChange = { viewModel.onMainCropVarietyChange(it) },
                             label = { Text("Variety") },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
                         )
                     }
+
+                    OutlinedTextField(
+                        value = if (flow.intercropMain.expectedDurationDays > 0) flow.intercropMain.expectedDurationDays.toString() else "",
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() }.take(4)
+                            viewModel.onMainCropDurationChange(clean.toIntOrNull() ?: 0)
+                        },
+                        label = { Text(if (isMarathi) "मुख्य पीक पक्वता दिवस (Maturity Days)" else "Main Crop Days Required for Maturity") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -1669,7 +1855,7 @@ fun CropPlanningStepView(
                 NumberedFormSection(
                     number = 2,
                     title = if (isMarathi) "आंतरपीक आणि गुणोत्तर (02 — Intercrop)" else "Intercrop & Ratio Split",
-                    description = if (isMarathi) "आंतरपीक निवडा आणि पेरणी गुणोत्तर (उदा. 6:1) ठरवा" else "Configure companion crop and visual sowing ratio"
+                    description = if (isMarathi) "आंतरपीक निवडा आणि पेरणी गुणोत्तर (उदा. 6:1) ठरवा" else "Configure companion crop, sowing ratio, and maturity days"
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1761,13 +1947,26 @@ fun CropPlanningStepView(
                         )
                         OutlinedTextField(
                             value = flow.intercropCompanion.variety,
-                            onValueChange = {},
+                            onValueChange = { viewModel.onCompanionCropVarietyChange(it) },
                             label = { Text("Variety") },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
                         )
                     }
+
+                    OutlinedTextField(
+                        value = if (flow.intercropCompanion.expectedDurationDays > 0) flow.intercropCompanion.expectedDurationDays.toString() else "",
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() }.take(4)
+                            viewModel.onCompanionCropDurationChange(clean.toIntOrNull() ?: 0)
+                        },
+                        label = { Text(if (isMarathi) "आंतरपीक पक्वता दिवस (Maturity Days)" else "Companion Crop Days Required for Maturity") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -1779,15 +1978,65 @@ fun CropPlanningStepView(
                 ) {
                     ReviewRow(
                         label = "${flow.intercropMain.cropName} Harvest",
-                        value = "${dateFormat.format(Date(flow.intercropMain.expectedHarvestDateMillis))} (${flow.intercropMain.expectedDurationDays}d)"
+                        value = "${formatSafeDate(flow.intercropMain.expectedHarvestDateMillis, dateFormat)} (${flow.intercropMain.expectedDurationDays}d)"
                     )
                     ReviewRow(
                         label = "${flow.intercropCompanion.cropName} Harvest",
-                        value = "${dateFormat.format(Date(flow.intercropCompanion.expectedHarvestDateMillis))} (${flow.intercropCompanion.expectedDurationDays}d)"
+                        value = "${formatSafeDate(flow.intercropCompanion.expectedHarvestDateMillis, dateFormat)} (${flow.intercropCompanion.expectedDurationDays}d)"
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ClickableDateField(
+    label: String,
+    formattedDate: String,
+    onClick: () -> Unit,
+    testTag: String? = null
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (testTag != null) it.testTag(testTag) else it }
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+    ) {
+        OutlinedTextField(
+            value = formattedDate,
+            onValueChange = {},
+            readOnly = true,
+            enabled = false,
+            label = { Text(label) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.CalendarToday,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            shape = RoundedCornerShape(12.dp),
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                disabledBorderColor = MaterialTheme.colorScheme.outline,
+                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledLeadingIconColor = MaterialTheme.colorScheme.primary,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+private fun formatSafeDate(millis: Long, dateFormat: SimpleDateFormat): String {
+    if (millis <= 0L) return "Not Set"
+    return try {
+        dateFormat.format(Date(millis))
+    } catch (_: Exception) {
+        "Not Set"
     }
 }
 
@@ -2139,33 +2388,51 @@ fun FarmsListView(
                             )
                         }
 
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (onNavigateToBatai != null) {
-                                TextButton(onClick = { onNavigateToBatai(farm.id) }) {
+                            if (onNavigateToBatai != null && farm.managementType == FarmManagementType.PARTNER_MANAGED.name) {
+                                TextButton(
+                                    onClick = { onNavigateToBatai(farm.id) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
                                     Icon(Icons.Default.Handshake, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (isMarathi) "बटाई करार ➔" else "Batai Agreement ➔")
+                                    Text(
+                                        text = if (isMarathi) "बटाई करार →" else "Batai Agreement →",
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                             TextButton(
                                 onClick = {
                                     viewModel.selectFarm(farm.id)
                                     viewModel.selectTab(FarmViewTab.PLOTS)
-                                }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Text("View Plots →")
+                                Text(
+                                    text = if (isMarathi) "प्लॉट्स पहा →" else "View Plots →",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             TextButton(
                                 onClick = {
                                     viewModel.selectFarm(farm.id)
                                     viewModel.selectTab(FarmViewTab.SESSIONS)
-                                }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Text("Crop Sessions →")
+                                Text(
+                                    text = if (isMarathi) "पीक हंगाम →" else "Crop Sessions →",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -2270,6 +2537,7 @@ fun PlotsListView(
 // 4. SESSIONS & CROPS LIST VIEW (Section 4.3: Season Selector, Search, Kharif vs Rabi Badges)
 // ============================================================================
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SessionsListView(
     state: FarmCropUiState,
@@ -2277,63 +2545,234 @@ fun SessionsListView(
     onEditCropClick: (SessionCrop) -> Unit = {},
     onDeleteCropClick: (SessionCrop) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val isMarathi = state.language == AppLanguage.MARATHI
-    val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedSeasonFilter by remember { mutableStateOf("ALL") }
 
-    if (state.sessions.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            EmptyStateCard(
-                title = "No crop planning sessions yet",
-                message = "Plan single-crop or intercrop sessions with separate crop allocations.",
-                icon = Icons.Default.Eco,
-                modifier = Modifier.widthIn(max = 520.dp)
-            )
-        }
-    } else {
-        val filteredSessions = remember(state.sessions, searchQuery, selectedSeasonFilter) {
-            state.sessions.filter { session ->
-                val matchesSeason = selectedSeasonFilter == "ALL" || session.season.equals(selectedSeasonFilter, ignoreCase = true)
-                val matchesSearch = searchQuery.isBlank() || session.sessionName.contains(searchQuery, ignoreCase = true)
-                matchesSeason && matchesSearch
-            }
-        }
+    // Cascading Filters: Farm -> Session -> Plot -> Crop
+    var selectedFarmFilter by remember(state.selectedFarmId) {
+        mutableStateOf(state.selectedFarmId ?: "ALL")
+    }
+    var selectedSessionFilter by remember { mutableStateOf("ALL") }
+    var selectedPlotFilter by remember { mutableStateOf("ALL") }
+    var selectedCropFilter by remember { mutableStateOf("ALL") }
+    var showAddSessionModal by remember { mutableStateOf(false) }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            item {
-                Column(
-                    modifier = Modifier.widthIn(max = 600.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+    val allAvailableSessions = if (state.allSessions.isNotEmpty()) state.allSessions else state.sessions
+    val allAvailablePlots = if (state.allPlots.isNotEmpty()) state.allPlots else state.plots
+
+    // Available options for cascading filters
+    val farmScopedSessions = remember(allAvailableSessions, selectedFarmFilter) {
+        allAvailableSessions.filter { selectedFarmFilter == "ALL" || it.farmId == selectedFarmFilter }
+    }
+    val farmScopedPlots = remember(allAvailablePlots, selectedFarmFilter) {
+        allAvailablePlots.filter { selectedFarmFilter == "ALL" || it.farmId == selectedFarmFilter }
+    }
+    val scopedCrops = remember(state.allSessionCrops, selectedFarmFilter, selectedSessionFilter, selectedPlotFilter) {
+        state.allSessionCrops.filter { crop ->
+            !crop.isArchived &&
+                (selectedFarmFilter == "ALL" || crop.farmId == selectedFarmFilter) &&
+                (selectedSessionFilter == "ALL" || crop.sessionId == selectedSessionFilter) &&
+                (selectedPlotFilter == "ALL" || crop.plotId == selectedPlotFilter)
+        }
+    }
+    val distinctCropNames = remember(scopedCrops) {
+        scopedCrops.map { it.cropName }.filter { it.isNotBlank() }.distinct()
+    }
+
+    val filteredSessions = remember(
+        allAvailableSessions,
+        state.allSessionCrops,
+        searchQuery,
+        selectedSeasonFilter,
+        selectedFarmFilter,
+        selectedSessionFilter,
+        selectedPlotFilter,
+        selectedCropFilter
+    ) {
+        allAvailableSessions.filter { session ->
+            val sessionCrops = state.allSessionCrops.filter { it.sessionId == session.id && !it.isArchived }
+            val matchesFarm = selectedFarmFilter == "ALL" || session.farmId == selectedFarmFilter
+            val matchesSession = selectedSessionFilter == "ALL" || session.id == selectedSessionFilter
+            val matchesPlot = selectedPlotFilter == "ALL" ||
+                session.plotId == selectedPlotFilter ||
+                sessionCrops.any { it.plotId == selectedPlotFilter }
+            val matchesCrop = selectedCropFilter == "ALL" ||
+                sessionCrops.any { it.cropName.equals(selectedCropFilter, ignoreCase = true) || it.cropId.equals(selectedCropFilter, ignoreCase = true) }
+            val matchesSeason = selectedSeasonFilter == "ALL" || session.season.equals(selectedSeasonFilter, ignoreCase = true)
+            val matchesSearch = searchQuery.isBlank() ||
+                session.sessionName.contains(searchQuery, ignoreCase = true) ||
+                sessionCrops.any { it.cropName.contains(searchQuery, ignoreCase = true) || it.variety.contains(searchQuery, ignoreCase = true) }
+
+            matchesFarm && matchesSession && matchesPlot && matchesCrop && matchesSeason && matchesSearch
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        item {
+            Column(
+                modifier = Modifier.widthIn(max = 600.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    KrushiSearchBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        placeholder = if (isMarathi) "हंगाम किंवा पीक शोधा..." else "Search session or crop..."
+                    Text(
+                        text = if (isMarathi) "पीक हंगाम फिल्टर" else "Filter Crops & Sessions",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
                     )
-                    FilterChips(
-                        items = listOf("ALL", "KHARIF", "RABI", "SUMMER"),
-                        selectedItem = selectedSeasonFilter,
-                        itemLabel = { s ->
-                            when (s) {
-                                "KHARIF" -> if (isMarathi) "खरीप (Kharif)" else "Kharif"
-                                "RABI" -> if (isMarathi) "रब्बी (Rabi)" else "Rabi"
-                                "SUMMER" -> if (isMarathi) "उन्हाळी (Summer)" else "Summer"
-                                else -> if (isMarathi) "सर्व हंगाम" else "All Seasons"
-                            }
+                    if (state.farms.isNotEmpty()) {
+                        Button(
+                            onClick = { showAddSessionModal = true },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isMarathi) "नवीन हंगाम / पीक" else "Plan Crop Session",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                KrushiSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = if (isMarathi) "हंगाम किंवा पीक शोधा..." else "Search session or crop..."
+                )
+
+                // Cascading Row 1: Farm & Session
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CascadingFilterDropdown(
+                        label = if (isMarathi) "शेत (Farm)" else "Farm",
+                        selectedText = if (selectedFarmFilter == "ALL") {
+                            if (isMarathi) "सर्व शेती" else "All Farms"
+                        } else {
+                            state.farms.firstOrNull { it.id == selectedFarmFilter }?.farmName
+                                ?: if (isMarathi) "सर्व शेती" else "All Farms"
                         },
-                        onItemSelected = { selectedSeasonFilter = it }
+                        options = listOf("ALL" to (if (isMarathi) "सर्व शेती" else "All Farms")) +
+                            state.farms.map { it.id to it.farmName },
+                        onSelect = { newFarmId ->
+                            selectedFarmFilter = newFarmId
+                            if (newFarmId != "ALL") {
+                                viewModel.selectFarm(newFarmId)
+                            }
+                            // Reset dependent child filters
+                            selectedSessionFilter = "ALL"
+                            selectedPlotFilter = "ALL"
+                            selectedCropFilter = "ALL"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    CascadingFilterDropdown(
+                        label = if (isMarathi) "हंगाम (Session)" else "Session",
+                        selectedText = if (selectedSessionFilter == "ALL") {
+                            if (isMarathi) "सर्व हंगाम" else "All Sessions"
+                        } else {
+                            farmScopedSessions.firstOrNull { it.id == selectedSessionFilter }?.sessionName
+                                ?: if (isMarathi) "सर्व हंगाम" else "All Sessions"
+                        },
+                        options = listOf("ALL" to (if (isMarathi) "सर्व हंगाम" else "All Sessions")) +
+                            farmScopedSessions.map { it.id to it.sessionName },
+                        onSelect = { newSessionId ->
+                            selectedSessionFilter = newSessionId
+                            // Reset dependent child crop filter if invalid
+                            selectedCropFilter = "ALL"
+                        },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
 
+                // Cascading Row 2: Plot & Crop
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CascadingFilterDropdown(
+                        label = if (isMarathi) "प्लॉट (Plot)" else "Plot",
+                        selectedText = if (selectedPlotFilter == "ALL") {
+                            if (isMarathi) "सर्व प्लॉट्स" else "All Plots"
+                        } else {
+                            farmScopedPlots.firstOrNull { it.id == selectedPlotFilter }?.name
+                                ?: if (isMarathi) "सर्व प्लॉट्स" else "All Plots"
+                        },
+                        options = listOf("ALL" to (if (isMarathi) "सर्व प्लॉट्स" else "All Plots")) +
+                            farmScopedPlots.map { it.id to it.name },
+                        onSelect = { newPlotId ->
+                            selectedPlotFilter = newPlotId
+                            selectedCropFilter = "ALL"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    CascadingFilterDropdown(
+                        label = if (isMarathi) "पीक (Crop)" else "Crop",
+                        selectedText = if (selectedCropFilter == "ALL") {
+                            if (isMarathi) "सर्व पिके" else "All Crops"
+                        } else {
+                            selectedCropFilter
+                        },
+                        options = listOf("ALL" to (if (isMarathi) "सर्व पिके" else "All Crops")) +
+                            distinctCropNames.map { it to it },
+                        onSelect = { newCrop ->
+                            selectedCropFilter = newCrop
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                FilterChips(
+                    items = listOf("ALL", "KHARIF", "RABI", "SUMMER"),
+                    selectedItem = selectedSeasonFilter,
+                    itemLabel = { s ->
+                        when (s) {
+                            "KHARIF" -> if (isMarathi) "खरीप (Kharif)" else "Kharif"
+                            "RABI" -> if (isMarathi) "रब्बी (Rabi)" else "Rabi"
+                            "SUMMER" -> if (isMarathi) "उन्हाळी (Summer)" else "Summer"
+                            else -> if (isMarathi) "सर्व ऋतू" else "All Seasons"
+                        }
+                    },
+                    onItemSelected = { selectedSeasonFilter = it }
+                )
+            }
+        }
+
+        if (filteredSessions.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    title = if (isMarathi) "कोणतेही पीक हंगाम सापडले नाहीत" else "No matching crop sessions",
+                    message = if (isMarathi) "निवडलेल्या फिल्टरसाठी कोणताही पीक हंगाम नाही." else "Plan a single-crop or intercrop session or adjust your Farm / Session / Plot / Crop filters.",
+                    icon = Icons.Default.Eco,
+                    modifier = Modifier.widthIn(max = 520.dp)
+                )
+            }
+        } else {
             items(filteredSessions, key = { it.id }) { session ->
-                val sessionCrops = state.allSessionCrops.filter { it.sessionId == session.id }
+                val sessionFarm = state.farms.firstOrNull { it.id == session.farmId }
+                val sessionPlot = allAvailablePlots.firstOrNull { it.id == session.plotId }
+                val sessionCrops = state.allSessionCrops.filter { crop ->
+                    crop.sessionId == session.id &&
+                        !crop.isArchived &&
+                        (selectedCropFilter == "ALL" || crop.cropName.equals(selectedCropFilter, ignoreCase = true))
+                }
                 val isKharif = session.season.equals("KHARIF", ignoreCase = true)
                 val isRabi = session.season.equals("RABI", ignoreCase = true)
 
@@ -2344,10 +2783,23 @@ fun SessionsListView(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                                 Text(session.sessionName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    // Clear visual differentiation between Kharif and Rabi crops
+                                if (sessionFarm != null) {
+                                    Text(
+                                        text = buildString {
+                                            append(sessionFarm.farmName)
+                                            if (sessionPlot != null) append(" • ${sessionPlot.name}")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     StatusBadge(
                                         text = session.season,
                                         status = when {
@@ -2378,6 +2830,13 @@ fun SessionsListView(
                         )
 
                         sessionCrops.forEach { crop ->
+                            val effectiveHarvestMillis = if (crop.expectedHarvestDateMillis > 0L) {
+                                crop.expectedHarvestDateMillis
+                            } else if (crop.sowingDateMillis > 0L && crop.expectedDurationDays > 0) {
+                                crop.sowingDateMillis + (crop.expectedDurationDays.toLong() * 86_400_000L)
+                            } else {
+                                0L
+                            }
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 shape = RoundedCornerShape(12.dp),
@@ -2391,7 +2850,10 @@ fun SessionsListView(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2410,7 +2872,7 @@ fun SessionsListView(
                                             Text("Variety: ${crop.variety}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Text(
-                                            "Sown: ${dateFormat.format(Date(crop.sowingDateMillis))} • Harvest: ${dateFormat.format(Date(crop.expectedHarvestDateMillis))}",
+                                            "Sown: ${formatSafeDate(crop.sowingDateMillis, dateFormat)} • Harvest: ${formatSafeDate(effectiveHarvestMillis, dateFormat)} (${crop.expectedDurationDays}d)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -2434,6 +2896,241 @@ fun SessionsListView(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showAddSessionModal && state.farms.isNotEmpty()) {
+        val defaultFarm = state.farms.firstOrNull { it.id == selectedFarmFilter }
+            ?: state.selectedFarm
+            ?: state.farms.first()
+        var modalFarm by remember { mutableStateOf(defaultFarm) }
+        val modalPlots = allAvailablePlots.filter { it.farmId == modalFarm.id }
+        var modalPlot by remember(modalFarm.id) { mutableStateOf<Plot?>(null) }
+        var modalSessionName by remember { mutableStateOf("Kharif 2026") }
+        var modalSeason by remember { mutableStateOf(SessionSeason.KHARIF) }
+        var modalCrop by remember { mutableStateOf(StandardCropCatalog.crops.first()) }
+        var modalVariety by remember { mutableStateOf(modalCrop.defaultVariety) }
+        var modalArea by remember(modalFarm.id, modalPlot?.id) {
+            mutableStateOf((modalPlot?.area ?: modalFarm.totalArea).toString())
+        }
+        var modalSowingMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+        var modalMaturityText by remember { mutableStateOf(modalCrop.typicalDurationDays.toString()) }
+        val modalDays = modalMaturityText.toIntOrNull()?.coerceAtLeast(1) ?: modalCrop.typicalDurationDays
+        val modalHarvestMillis = modalSowingMillis + (modalDays.toLong() * 86_400_000L)
+
+        AlertDialog(
+            onDismissRequest = { showAddSessionModal = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = if (isMarathi) "नवीन पीक हंगाम नियोजन" else "Plan New Crop Session",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Farm Selector
+                    CascadingFilterDropdown(
+                        label = if (isMarathi) "शेत निवडा" else "Select Farm",
+                        selectedText = modalFarm.farmName,
+                        options = state.farms.map { it.id to it.farmName },
+                        onSelect = { farmId ->
+                            state.farms.firstOrNull { it.id == farmId }?.let {
+                                modalFarm = it
+                                modalPlot = null
+                                modalArea = it.totalArea.toString()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Optional Plot Selector (Never locks crop selector!)
+                    if (modalPlots.isNotEmpty()) {
+                        CascadingFilterDropdown(
+                            label = if (isMarathi) "प्लॉट निवडा" else "Select Plot (Optional)",
+                            selectedText = modalPlot?.name ?: (if (isMarathi) "संपूर्ण शेत" else "Whole Farm"),
+                            options = listOf("WHOLE" to (if (isMarathi) "संपूर्ण शेत" else "Whole Farm")) +
+                                modalPlots.map { it.id to "${it.name} (${it.area} ${it.unit})" },
+                            onSelect = { plotId ->
+                                modalPlot = modalPlots.firstOrNull { it.id == plotId }
+                                modalArea = (modalPlot?.area ?: modalFarm.totalArea).toString()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    // Crop Selector (All crops always available regardless of plot)
+                    CascadingFilterDropdown(
+                        label = if (isMarathi) "पीक निवडा" else "Select Crop",
+                        selectedText = if (isMarathi) "${modalCrop.nameMr} (${modalCrop.nameEn})" else modalCrop.nameEn,
+                        options = StandardCropCatalog.crops.map {
+                            it.id to (if (isMarathi) "${it.nameMr} (${it.nameEn})" else it.nameEn)
+                        },
+                        onSelect = { cropId ->
+                            StandardCropCatalog.findById(cropId)?.let { c ->
+                                modalCrop = c
+                                modalVariety = c.defaultVariety
+                                modalMaturityText = c.typicalDurationDays.toString()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = modalSessionName,
+                        onValueChange = { modalSessionName = it },
+                        label = { Text(if (isMarathi) "हंगामाचे नाव" else "Session Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = modalArea,
+                            onValueChange = { modalArea = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text(if (isMarathi) "क्षेत्रफळ" else "Area (${modalPlot?.unit ?: modalFarm.areaUnit})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = modalVariety,
+                            onValueChange = { modalVariety = it },
+                            label = { Text(if (isMarathi) "वाण" else "Variety") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    ClickableDateField(
+                        label = if (isMarathi) "पेरणी दिनांक" else "Date of Sowing",
+                        formattedDate = formatSafeDate(modalSowingMillis, dateFormat),
+                        onClick = {
+                            val cal = Calendar.getInstance().apply { timeInMillis = modalSowingMillis }
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, dayOfMonth ->
+                                    val selectedCal = Calendar.getInstance().apply { set(year, month, dayOfMonth) }
+                                    modalSowingMillis = selectedCal.timeInMillis
+                                },
+                                cal.get(Calendar.YEAR),
+                                cal.get(Calendar.MONTH),
+                                cal.get(Calendar.DAY_OF_MONTH)
+                            ).show()
+                        }
+                    )
+
+                    OutlinedTextField(
+                        value = modalMaturityText,
+                        onValueChange = { modalMaturityText = it.filter { ch -> ch.isDigit() }.take(4) },
+                        label = { Text(if (isMarathi) "पक्वतेचे दिवस (Maturity Days)" else "Days Required for Maturity") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isMarathi) "अपेक्षित काढणी:" else "Expected Harvest:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = formatSafeDate(modalHarvestMillis, dateFormat),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val areaVal = modalArea.toDoubleOrNull() ?: 0.0
+                        if (modalSessionName.isNotBlank() && areaVal > 0.0) {
+                            viewModel.createSessionForExistingFarm(
+                                farm = modalFarm,
+                                plot = modalPlot,
+                                sessionName = modalSessionName,
+                                season = modalSeason,
+                                crop = modalCrop,
+                                variety = modalVariety,
+                                allocatedArea = areaVal,
+                                sowingDateMillis = modalSowingMillis,
+                                maturityDays = modalDays
+                            )
+                            showAddSessionModal = false
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (isMarathi) "जतन करा" else "Save Session")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showAddSessionModal = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(state.strings.backButton)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CascadingFilterDropdown(
+    label: String,
+    selectedText: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            value = selectedText,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { (id, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    onClick = {
+                        onSelect(id)
+                        expanded = false
+                    }
+                )
             }
         }
     }
