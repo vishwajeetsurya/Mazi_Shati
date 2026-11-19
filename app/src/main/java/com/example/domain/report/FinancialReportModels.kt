@@ -87,6 +87,8 @@ data class BataiReportSummary(
     val ownerPaidOnBehalfOfPartnerPaise: Long = 0L,
     val partnerPaidOnBehalfOfOwnerPaise: Long = 0L,
     val partnerFamilyLabourIncomePaise: Long = 0L,
+    val partnerFamilyLabourOnOwnerFarmsPaise: Long = 0L,
+    val partnerFamilyLabourOnBataiFarmsPaise: Long = 0L,
     val partnerFamilyLabourPaidPaise: Long = 0L,
     val partnerFamilyLabourOutstandingPaise: Long = 0L,
     val ownerFamilyLabourIncomePaise: Long = 0L,
@@ -109,6 +111,8 @@ data class BataiReportSummary(
     val ownerPaidOnBehalfOfPartnerRupees: Double get() = ownerPaidOnBehalfOfPartnerPaise / 100.0
     val partnerPaidOnBehalfOfOwnerRupees: Double get() = partnerPaidOnBehalfOfOwnerPaise / 100.0
     val partnerFamilyLabourIncomeRupees: Double get() = partnerFamilyLabourIncomePaise / 100.0
+    val partnerFamilyLabourOnOwnerFarmsRupees: Double get() = partnerFamilyLabourOnOwnerFarmsPaise / 100.0
+    val partnerFamilyLabourOnBataiFarmsRupees: Double get() = partnerFamilyLabourOnBataiFarmsPaise / 100.0
     val partnerFamilyLabourPaidRupees: Double get() = partnerFamilyLabourPaidPaise / 100.0
     val partnerFamilyLabourOutstandingRupees: Double get() = partnerFamilyLabourOutstandingPaise / 100.0
     val ownerFamilyLabourIncomeRupees: Double get() = ownerFamilyLabourIncomePaise / 100.0
@@ -167,6 +171,16 @@ data class CompleteFinancialReportData(
     val inventoryRemainingValuePaise: Long = 0L,
     val netProfitPaise: Long = 0L,
     val overallRoiPercentage: Double? = null,
+    // Strict Owner Farms vs Batai Farms separation
+    val ownerFarmsIncomePaise: Long = 0L,
+    val ownerFarmsExpensePaise: Long = 0L,
+    val ownerFarmsNetProfitPaise: Long = 0L,
+    val bataiFarmsIncomePaise: Long = 0L,
+    val bataiFarmsExpensePaise: Long = 0L,
+    val bataiFarmsOwnerSharePaise: Long = 0L,
+    val bataiFarmsPartnerSharePaise: Long = 0L,
+    val bataiFarmsFamilyLabourCreditPaise: Long = 0L,
+    val bataiFarmsNetSettlementPaise: Long = 0L,
     val cropSummaries: List<CropFinancialSummary> = emptyList(),
     val plotSummaries: List<PlotFinancialSummary> = emptyList(),
     val bataiSummaries: List<BataiReportSummary> = emptyList(),
@@ -195,4 +209,13 @@ data class CompleteFinancialReportData(
     val inventoryConsumedValueRupees: Double get() = inventoryConsumedValuePaise / 100.0
     val inventoryRemainingValueRupees: Double get() = inventoryRemainingValuePaise / 100.0
     val netProfitRupees: Double get() = netProfitPaise / 100.0
+    val ownerFarmsIncomeRupees: Double get() = ownerFarmsIncomePaise / 100.0
+    val ownerFarmsExpenseRupees: Double get() = ownerFarmsExpensePaise / 100.0
+    val ownerFarmsNetProfitRupees: Double get() = ownerFarmsNetProfitPaise / 100.0
+    val bataiFarmsIncomeRupees: Double get() = bataiFarmsIncomePaise / 100.0
+    val bataiFarmsExpenseRupees: Double get() = bataiFarmsExpensePaise / 100.0
+    val bataiFarmsOwnerShareRupees: Double get() = bataiFarmsOwnerSharePaise / 100.0
+    val bataiFarmsPartnerShareRupees: Double get() = bataiFarmsPartnerSharePaise / 100.0
+    val bataiFarmsFamilyLabourCreditRupees: Double get() = bataiFarmsFamilyLabourCreditPaise / 100.0
+    val bataiFarmsNetSettlementRupees: Double get() = bataiFarmsNetSettlementPaise / 100.0
 }

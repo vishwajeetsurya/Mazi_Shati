@@ -232,6 +232,8 @@ object CropAllocationEngine {
 
     /**
      * Resolves economic responsibility (`allocatedResponsibility`) and actual cash disbursement (`paidBy`).
+     * Supports explicit 3-way `WorkExpensePayer` overrides (`OWNER` | `PARTNER` | `BOTH`),
+     * Batai Agreement `workDivisionRules` & `customWorkRules`, and legacy `expenseRules`.
      * If a Bataidar (`PARTNER`) pays ₹1,000 for a 50:50 shared expense, `settlementAdjustmentPaise`
      * records the Owner's ₹500 share to reimburse the Bataidar without creating a duplicate expense record.
      */
@@ -239,10 +241,27 @@ object CropAllocationEngine {
         amountPaise: Long,
         agreement: BataiAgreement?,
         category: ExpenseCategory,
-        actualPayer: String // "OWNER" or "PARTNER"
+        actualPayer: String, // "OWNER" or "PARTNER"
+        customCategoryName: String = "",
+        overridePayer: com.example.data.model.batai.WorkExpensePayer? = null
     ): BataiResponsibilityBreakdown {
         val normalizedPayer = actualPayer.uppercase()
         if (agreement == null || agreement.status != "ACTIVE") {
+            if (overridePayer != null) {
+                val syntheticAgreement = BataiAgreement(
+                    id = agreement?.id ?: "",
+                    status = "ACTIVE",
+                    ownerProfitPercentage = agreement?.ownerProfitPercentage ?: 50.0,
+                    partnerProfitPercentage = agreement?.partnerProfitPercentage ?: 50.0
+                )
+                return computeFromRule(
+                    amountPaise = amountPaise,
+                    agreementId = agreement?.id,
+                    rule = syntheticAgreement.payerToResponsibilityRule(category.code, overridePayer),
+                    categoryLabel = customCategoryName.ifBlank { category.labelEn },
+                    normalizedPayer = normalizedPayer
+                )
+            }
             return BataiResponsibilityBreakdown(
                 agreementId = null,
                 isConfigured = false,
@@ -257,13 +276,45 @@ object CropAllocationEngine {
             )
         }
 
-        val workCategory = category.bataiWorkCategory
-        val rule = agreement.getRuleForCategory(workCategory)
+        val rule = when {
+            overridePayer != null -> agreement.payerToResponsibilityRule(category.code, overridePayer)
+            customCategoryName.isNotBlank() && agreement.customWorkRules.any {
+                it.title.equals(customCategoryName.trim(), ignoreCase = true)
+            } -> {
+                val customRule = agreement.customWorkRules.first {
+                    it.title.equals(customCategoryName.trim(), ignoreCase = true)
+                }
+                agreement.payerToResponsibilityRule(category.code, customRule.payerEnum)
+            }
+            category.workRuleCode != null && agreement.workDivisionRules.containsKey(category.workRuleCode) -> {
+                val payer = com.example.data.model.batai.WorkExpensePayer.fromString(
+                    agreement.workDivisionRules[category.workRuleCode]
+                )
+                agreement.payerToResponsibilityRule(category.code, payer)
+            }
+            else -> agreement.getRuleForCategory(category.bataiWorkCategory)
+        }
 
+        return computeFromRule(
+            amountPaise = amountPaise,
+            agreementId = agreement.id,
+            rule = rule,
+            categoryLabel = customCategoryName.ifBlank { category.labelEn },
+            normalizedPayer = normalizedPayer
+        )
+    }
+
+    private fun computeFromRule(
+        amountPaise: Long,
+        agreementId: String?,
+        rule: com.example.data.model.batai.ExpenseResponsibilityRule,
+        categoryLabel: String,
+        normalizedPayer: String
+    ): BataiResponsibilityBreakdown {
         return when (rule.respTypeEnum) {
             ResponsibilityType.UNCONFIGURED -> {
                 BataiResponsibilityBreakdown(
-                    agreementId = agreement.id,
+                    agreementId = agreementId,
                     isConfigured = false,
                     ownerPercentage = 0.0,
                     partnerPercentage = 0.0,
@@ -272,7 +323,7 @@ object CropAllocationEngine {
                     actualPayer = normalizedPayer,
                     actualAmountPaidPaise = amountPaise,
                     settlementAdjustmentPaise = 0L,
-                    statusNote = "Expense category '${category.labelEn}' is marked UNCONFIGURED in Batai agreement. Settlement pending."
+                    statusNote = "Expense category '$categoryLabel' is marked UNCONFIGURED in Batai agreement. Settlement pending."
                 )
             }
             ResponsibilityType.OWNER_FULL -> {
@@ -284,7 +335,7 @@ object CropAllocationEngine {
                 } else 0L
 
                 BataiResponsibilityBreakdown(
-                    agreementId = agreement.id,
+                    agreementId = agreementId,
                     isConfigured = true,
                     ownerPercentage = 100.0,
                     partnerPercentage = 0.0,
@@ -305,7 +356,7 @@ object CropAllocationEngine {
                 } else 0L
 
                 BataiResponsibilityBreakdown(
-                    agreementId = agreement.id,
+                    agreementId = agreementId,
                     isConfigured = true,
                     ownerPercentage = 0.0,
                     partnerPercentage = 100.0,
@@ -332,7 +383,7 @@ object CropAllocationEngine {
                 }
 
                 BataiResponsibilityBreakdown(
-                    agreementId = agreement.id,
+                    agreementId = agreementId,
                     isConfigured = true,
                     ownerPercentage = ownerPct,
                     partnerPercentage = partnerPct,

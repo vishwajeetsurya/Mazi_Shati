@@ -5,11 +5,22 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.SmartKrushiApp
+import com.example.data.model.batai.BataiAgreement
+import com.example.data.model.expense.Expense
+import com.example.data.model.farm.Farm
+import com.example.data.model.farm.SessionCrop
+import com.example.data.model.harvest.Sale
+import com.example.data.model.labour.LabourAttendance
+import com.example.data.model.labour.LabourPayout
+import com.example.data.model.labour.Worker
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.FirestoreBataiRepository
 import com.example.data.repository.FirestoreExpenseRepository
 import com.example.data.repository.FirestoreFarmRepository
 import com.example.data.repository.FirestoreHarvestSaleRepository
 import com.example.data.repository.FirestoreLabourRepository
+import com.example.domain.report.FinancialReportEngine
+import com.example.domain.report.ReportFilterState
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +47,7 @@ data class DashboardActivityItem(
     val categoryCode: String = "",
     val amountRupees: Double = 0.0,
     val isIncome: Boolean = false,
+    val isBataiFarm: Boolean = false,
     val dateMillis: Long = 0L
 )
 
@@ -49,12 +61,18 @@ data class DashboardSummaryUiState(
     val bataiIncome: Double = 0.0,
     val bataiExpense: Double = 0.0,
     val bataiNetProfit: Double = 0.0,
+    val bataiOwnerShare: Double = 0.0,
+    val bataiPartnerShare: Double = 0.0,
+    val bataiFamilyLabourCredit: Double = 0.0,
+    val bataiNetSettlement: Double = 0.0, // Positive = Partner owes Owner; Negative = Owner owes Partner
     val farmsCount: Int = 0,
     val ownerFarmsCount: Int = 0,
     val bataiFarmsCount: Int = 0,
     val activeCropsCount: Int = 0,
     val workersCount: Int = 0,
     val totalAcres: Double = 0.0,
+    val ownerAcres: Double = 0.0,
+    val bataiAcres: Double = 0.0,
     val primaryFarmLocation: String = "",
     val activeCropNames: List<String> = emptyList(),
     val syncState: SyncState = SyncState.Idle,
@@ -77,6 +95,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val expenseRepo = FirestoreExpenseRepository.create(application)
     private val harvestSaleRepo = FirestoreHarvestSaleRepository.create(application)
     private val labourRepo = FirestoreLabourRepository.create(application)
+    private val bataiRepo = FirestoreBataiRepository.create(application)
 
     private val _uidFlow = MutableStateFlow<String>(userPrefsRepo.resolveAuthenticatedUid())
     private val _syncState = MutableStateFlow<SyncState>(SyncState.Idle)
@@ -106,6 +125,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (_: Exception) {}
     }
 
+    @Suppress("UNCHECKED_CAST")
     val summaryState: StateFlow<DashboardSummaryUiState> = _uidFlow.flatMapLatest { uid: String ->
         if (uid.isBlank()) {
             flowOf(DashboardSummaryUiState(syncState = _syncState.value))
@@ -115,8 +135,20 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 expenseRepo.observeExpenses(uid),
                 farmRepo.observeFarms(uid),
                 farmRepo.observeAllSessionCrops(uid),
-                labourRepo.observeWorkers(uid)
-            ) { sales, expenses, farms, crops, workers ->
+                labourRepo.observeWorkers(uid),
+                bataiRepo.observeAgreements(uid),
+                labourRepo.observeAttendances(uid),
+                labourRepo.observePayouts(uid)
+            ) { tuple ->
+                val sales = tuple[0] as List<Sale>
+                val expenses = tuple[1] as List<Expense>
+                val farms = tuple[2] as List<Farm>
+                val crops = tuple[3] as List<SessionCrop>
+                val workers = tuple[4] as List<Worker>
+                val agreements = tuple[5] as List<BataiAgreement>
+                val attendances = tuple[6] as List<LabourAttendance>
+                val payouts = tuple[7] as List<LabourPayout>
+
                 val activeSales = sales.filter { it.status == "ACTIVE" }
                 val activeExpenses = expenses.filter { it.isActive }
                 val activeFarms = farms.filter { !it.isArchived }
@@ -128,18 +160,33 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     .map { it.id }
                     .toSet()
 
-                val totalIncomeRupees = activeSales.sumOf { it.totalAmountRupees }
-                val totalExpenseRupees = activeExpenses.sumOf { it.amountRupees }
+                val report = FinancialReportEngine.generateReport(
+                    filter = ReportFilterState(),
+                    farms = activeFarms,
+                    plots = emptyList(),
+                    sessionCrops = activeCrops,
+                    expenses = activeExpenses,
+                    attendances = attendances,
+                    inventoryItems = emptyList(),
+                    harvests = emptyList(),
+                    harvestLots = emptyList(),
+                    sales = activeSales,
+                    buyers = emptyList(),
+                    irrigationRecords = emptyList(),
+                    bataiAgreements = agreements.filter { !it.isArchived },
+                    labourPayouts = payouts
+                )
 
-                val bataiIncomeRupees = activeSales
-                    .filter { it.farmId in bataiFarmIds || !it.bataiAgreementId.isNullOrBlank() }
-                    .sumOf { it.totalAmountRupees }
-                val ownerIncomeRupees = (totalIncomeRupees - bataiIncomeRupees).coerceAtLeast(0.0)
+                val ownerIncomeRupees = report.ownerFarmsIncomeRupees
+                val ownerExpenseRupees = report.ownerFarmsExpenseRupees
+                val ownerNetProfitRupees = report.ownerFarmsNetProfitRupees
 
-                val bataiExpenseRupees = activeExpenses
-                    .filter { it.farmId in bataiFarmIds }
-                    .sumOf { it.amountRupees }
-                val ownerExpenseRupees = (totalExpenseRupees - bataiExpenseRupees).coerceAtLeast(0.0)
+                val bataiIncomeRupees = report.bataiFarmsIncomeRupees
+                val bataiExpenseRupees = report.bataiFarmsExpenseRupees
+                val bataiOwnerShareRupees = report.bataiFarmsOwnerShareRupees
+                val bataiPartnerShareRupees = report.bataiFarmsPartnerShareRupees
+                val bataiFamilyLabourCreditRupees = report.bataiFarmsFamilyLabourCreditRupees
+                val bataiNetSettlementRupees = report.bataiFarmsNetSettlementRupees
 
                 val expenseActivities = activeExpenses.map { exp ->
                     DashboardActivityItem(
@@ -152,6 +199,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                         categoryCode = exp.category,
                         amountRupees = exp.amountRupees,
                         isIncome = false,
+                        isBataiFarm = exp.farmId in bataiFarmIds,
                         dateMillis = exp.expenseDateMillis
                     )
                 }
@@ -167,34 +215,43 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                         categoryCode = "SALE",
                         amountRupees = sale.totalAmountRupees,
                         isIncome = true,
+                        isBataiFarm = sale.farmId in bataiFarmIds || !sale.bataiAgreementId.isNullOrBlank(),
                         dateMillis = sale.saleDateMillis
                     )
                 }
 
                 val mergedRecent = (expenseActivities + saleActivities)
                     .sortedByDescending { it.dateMillis }
-                    .take(5)
+                    .take(10)
 
                 val totalAcres = activeFarms.sumOf { it.totalArea }
+                val bataiAcres = activeFarms.filter { it.id in bataiFarmIds }.sumOf { it.totalArea }
+                val ownerAcres = (totalAcres - bataiAcres).coerceAtLeast(0.0)
                 val primaryLocation = activeFarms.firstOrNull { it.location.isNotBlank() }?.location.orEmpty()
                 val cropNames = activeCrops.mapNotNull { it.cropName.trim().takeIf { n -> n.isNotEmpty() } }.distinct()
 
                 DashboardSummaryUiState(
-                    totalIncome = totalIncomeRupees,
-                    totalExpense = totalExpenseRupees,
-                    netProfit = totalIncomeRupees - totalExpenseRupees,
+                    totalIncome = ownerIncomeRupees + bataiIncomeRupees,
+                    totalExpense = ownerExpenseRupees + bataiExpenseRupees,
+                    netProfit = (ownerIncomeRupees + bataiIncomeRupees) - (ownerExpenseRupees + bataiExpenseRupees),
                     ownerIncome = ownerIncomeRupees,
                     ownerExpense = ownerExpenseRupees,
-                    ownerNetProfit = ownerIncomeRupees - ownerExpenseRupees,
+                    ownerNetProfit = ownerNetProfitRupees,
                     bataiIncome = bataiIncomeRupees,
                     bataiExpense = bataiExpenseRupees,
                     bataiNetProfit = bataiIncomeRupees - bataiExpenseRupees,
+                    bataiOwnerShare = bataiOwnerShareRupees,
+                    bataiPartnerShare = bataiPartnerShareRupees,
+                    bataiFamilyLabourCredit = bataiFamilyLabourCreditRupees,
+                    bataiNetSettlement = bataiNetSettlementRupees,
                     farmsCount = activeFarms.size,
                     ownerFarmsCount = activeFarms.size - bataiFarmIds.size,
                     bataiFarmsCount = bataiFarmIds.size,
                     activeCropsCount = activeCrops.size,
                     workersCount = activeWorkers.size,
                     totalAcres = totalAcres,
+                    ownerAcres = ownerAcres,
+                    bataiAcres = bataiAcres,
                     primaryFarmLocation = primaryLocation,
                     activeCropNames = cropNames,
                     syncState = _syncState.value,

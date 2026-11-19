@@ -8,112 +8,251 @@ import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
- * 16 Agricultural Expense Categories
+ * Agricultural Expense Categories.
+ * Exposes the exact 16-tile Activity Category grid via [gridCategories] while preserving
+ * legacy category enum names for backward compatibility with existing Firestore records and tests.
  */
 enum class ExpenseCategory(
     val code: String,
     val labelEn: String,
     val labelMr: String,
-    val bataiWorkCategory: ExpenseWorkCategory
+    val bataiWorkCategory: ExpenseWorkCategory,
+    val emoji: String = "📝",
+    val workRuleCode: String? = null
 ) {
+    // --- 16-Tile Activity Category Grid (Exact 3-Column Row Order) ---
+    PLOUGH(
+        "PLOUGH",
+        "Plough",
+        "नांगरणी (Plough)",
+        ExpenseWorkCategory.LAND_PREPARATION,
+        "🚜",
+        "PLOUGH"
+    ),
+    TRACTOR_PALLI(
+        "TRACTOR_PALLI",
+        "Tractor Palli",
+        "ट्रॅक्टर पाळी",
+        ExpenseWorkCategory.LAND_PREPARATION,
+        "🚜",
+        "TRACTOR_PALLI"
+    ),
+    ROTAVATOR(
+        "ROTAVATOR",
+        "Rotavator",
+        "रोटाव्हेटर",
+        ExpenseWorkCategory.LAND_PREPARATION,
+        "🚜",
+        "ROTAVATOR"
+    ),
+    CULTIVATOR(
+        "CULTIVATOR",
+        "Cultivator",
+        "कल्टिव्हेटर",
+        ExpenseWorkCategory.LAND_PREPARATION,
+        "🚜",
+        "CULTIVATOR"
+    ),
+    WEED_REMOVE(
+        "WEED_REMOVE",
+        "Weed Remove",
+        "तण काढणे / निंदणी",
+        ExpenseWorkCategory.HERBICIDE,
+        "🌱",
+        "WEED_REMOVE"
+    ),
+    SEEDS(
+        "SEEDS",
+        "Seeds",
+        "बियाणे",
+        ExpenseWorkCategory.SEEDS,
+        "🌾",
+        "SEEDS"
+    ),
+    SOWING(
+        "SOWING",
+        "Sowing",
+        "पेरणी",
+        ExpenseWorkCategory.LAND_PREPARATION,
+        "🚜",
+        "SOWING"
+    ),
+    IRRIGATION(
+        "IRRIGATION",
+        "Irrigation",
+        "पाणी व्यवस्थापन",
+        ExpenseWorkCategory.IRRIGATION,
+        "💧",
+        "IRRIGATION"
+    ),
+    SPRAYING(
+        "SPRAYING",
+        "Spraying",
+        "फवारणी",
+        ExpenseWorkCategory.INSECTICIDE_FUNGICIDE,
+        "🎽",
+        "SPRAYING"
+    ),
+    FERTILIZER(
+        "FERTILIZER",
+        "Fertilizer",
+        "खते",
+        ExpenseWorkCategory.FERTILIZER,
+        "🧪",
+        "FERTILIZER"
+    ),
+    TRACTOR(
+        "TRACTOR",
+        "Tractor",
+        "ट्रॅक्टर",
+        ExpenseWorkCategory.MACHINERY_FUEL,
+        "🚜",
+        "TRACTOR"
+    ),
+    HARVESTING(
+        "HARVESTING",
+        "Harvesting",
+        "काढणी व मळणी",
+        ExpenseWorkCategory.HARVESTING,
+        "🌾",
+        "HARVESTING"
+    ),
+    LABOUR(
+        "LABOUR",
+        "Labour",
+        "मजुरी",
+        ExpenseWorkCategory.LABOUR,
+        "👷",
+        "LABOUR"
+    ),
+    TRANSPORT(
+        "TRANSPORT",
+        "Transport",
+        "वाहतूक",
+        ExpenseWorkCategory.TRANSPORT,
+        "🚛",
+        "TRANSPORT"
+    ),
+    ELECTRICITY(
+        "ELECTRICITY",
+        "Electricity",
+        "वीज बिल",
+        ExpenseWorkCategory.IRRIGATION,
+        "⚡",
+        "ELECTRICITY"
+    ),
+    CUSTOM(
+        "CUSTOM",
+        "Custom",
+        "इतर / सानुकूल",
+        ExpenseWorkCategory.OTHER,
+        "📝",
+        null
+    ),
+
+    // --- Legacy Categories (Preserved for existing records, Inventory auto-expenses & tests) ---
     LAND_PREPARATION(
         "LAND_PREPARATION",
         "Land Preparation",
         "नांगरणी व मशागत",
-        ExpenseWorkCategory.LAND_PREPARATION
-    ),
-    SOWING(
-        "SOWING",
-        "Sowing & Dibbling",
-        "पेरणी व टोकण",
-        ExpenseWorkCategory.LAND_PREPARATION
+        ExpenseWorkCategory.LAND_PREPARATION,
+        "🚜",
+        "PLOUGH"
     ),
     SEEDS_TREATMENT(
         "SEEDS_TREATMENT",
         "Seeds & Seed Treatment",
         "बियाणे व बीजप्रक्रिया",
-        ExpenseWorkCategory.SEEDS
-    ),
-    FERTILIZER(
-        "FERTILIZER",
-        "Fertilizer (Chemical / Organic)",
-        "रासायनिक व सेंद्रिय खते",
-        ExpenseWorkCategory.FERTILIZER
+        ExpenseWorkCategory.SEEDS,
+        "🌾",
+        "SEEDS"
     ),
     HERBICIDE(
         "HERBICIDE",
         "Herbicide & Weeding",
         "तणनाशक व निंदणी",
-        ExpenseWorkCategory.HERBICIDE
+        ExpenseWorkCategory.HERBICIDE,
+        "🌱",
+        "WEED_REMOVE"
     ),
     INSECTICIDE(
         "INSECTICIDE",
         "Insecticide",
         "कीटकनाशक",
-        ExpenseWorkCategory.INSECTICIDE_FUNGICIDE
+        ExpenseWorkCategory.INSECTICIDE_FUNGICIDE,
+        "🎽",
+        "SPRAYING"
     ),
     FUNGICIDE(
         "FUNGICIDE",
         "Fungicide",
         "बुरशीनाशक",
-        ExpenseWorkCategory.INSECTICIDE_FUNGICIDE
+        ExpenseWorkCategory.INSECTICIDE_FUNGICIDE,
+        "🎽",
+        "SPRAYING"
     ),
     FOLIAR_SPRAY_NUTRIENTS(
         "FOLIAR_SPRAY_NUTRIENTS",
         "Foliar Spray & Micro-Nutrients",
         "फवारणी व सूक्ष्म अन्नद्रव्ये",
-        ExpenseWorkCategory.OTHER_SPRAYS_NUTRIENTS
+        ExpenseWorkCategory.OTHER_SPRAYS_NUTRIENTS,
+        "🎽",
+        "SPRAYING"
     ),
     PGR(
         "PGR",
         "PGR (Plant Growth Regulator / Tonic)",
         "संजीवके (PGR) व टॉनिक",
-        ExpenseWorkCategory.OTHER_SPRAYS_NUTRIENTS
-    ),
-    IRRIGATION(
-        "IRRIGATION",
-        "Irrigation & Electricity",
-        "पाणी व्यवस्थापन व वीज",
-        ExpenseWorkCategory.IRRIGATION
-    ),
-    LABOUR(
-        "LABOUR",
-        "Labour & Wages",
-        "मजुरी व कामगार",
-        ExpenseWorkCategory.LABOUR
+        ExpenseWorkCategory.OTHER_SPRAYS_NUTRIENTS,
+        "🎽",
+        "SPRAYING"
     ),
     MACHINERY(
         "MACHINERY",
         "Machinery Rental / Implements",
         "यंत्रसामग्री भाडे",
-        ExpenseWorkCategory.MACHINERY_FUEL
+        ExpenseWorkCategory.MACHINERY_FUEL,
+        "🚜",
+        "TRACTOR"
     ),
     FUEL(
         "FUEL",
         "Fuel & Diesel",
         "डिझेल व इंधन",
-        ExpenseWorkCategory.MACHINERY_FUEL
-    ),
-    HARVESTING(
-        "HARVESTING",
-        "Harvesting & Threshing",
-        "काढणी व मळणी",
-        ExpenseWorkCategory.HARVESTING
-    ),
-    TRANSPORT(
-        "TRANSPORT",
-        "Transport & Market Fees",
-        "वाहतूक व बाजार हमाली",
-        ExpenseWorkCategory.TRANSPORT
+        ExpenseWorkCategory.MACHINERY_FUEL,
+        "🚜",
+        "TRACTOR"
     ),
     OTHER(
         "OTHER",
         "Other Miscellaneous",
         "इतर संकीर्ण खर्च",
-        ExpenseWorkCategory.OTHER
+        ExpenseWorkCategory.OTHER,
+        "📝",
+        null
     );
 
+    fun toGridCategory(): ExpenseCategory = when (this) {
+        LAND_PREPARATION -> PLOUGH
+        SEEDS_TREATMENT -> SEEDS
+        HERBICIDE -> WEED_REMOVE
+        INSECTICIDE, FUNGICIDE, FOLIAR_SPRAY_NUTRIENTS, PGR -> SPRAYING
+        MACHINERY, FUEL -> TRACTOR
+        OTHER -> CUSTOM
+        else -> this
+    }
+
     companion object {
+        /** Exact 16 activity categories rendered in the 3-column Add Expense grid. */
+        val gridCategories: List<ExpenseCategory> = listOf(
+            PLOUGH, TRACTOR_PALLI, ROTAVATOR,
+            CULTIVATOR, WEED_REMOVE, SEEDS,
+            SOWING, IRRIGATION, SPRAYING,
+            FERTILIZER, TRACTOR, HARVESTING,
+            LABOUR, TRANSPORT, ELECTRICITY,
+            CUSTOM
+        )
+
         fun fromString(value: String): ExpenseCategory =
             values().firstOrNull { it.name.equals(value, ignoreCase = true) || it.code.equals(value, ignoreCase = true) }
                 ?: OTHER
@@ -235,6 +374,7 @@ data class Expense(
     val sessionName: String? = null,
     val description: String = "",
     val category: String = ExpenseCategory.OTHER.name,
+    val customCategoryName: String = "",
     val amountPaise: Long = 0L,
     val currency: String = "INR",
     val expenseDateMillis: Long = System.currentTimeMillis(),
@@ -248,10 +388,20 @@ data class Expense(
     val allocatedResponsibility: List<ResponsibilityAllocation> = emptyList(), // Agreed split array (e.g. 50:50)
     val vendor: String = "",
     val receiptReference: String = "",
+    val invoiceUrl: String? = null,
+    val linkedInventoryItemId: String? = null,
+    val linkedInventoryQuantityUsed: Double = 0.0,
+    val linkedInventoryTransactionId: String? = null,
     val notes: String = "",
     val status: String = "ACTIVE", // "ACTIVE", "VOIDED"
     val isLabourPayout: Boolean = false,
     val linkedLabourPayoutId: String? = null,
+    @get:PropertyName("isBataiFamilyMember") @field:PropertyName("isBataiFamilyMember") val isBataiFamilyMember: Boolean = false,
+    val bataiFamilyWorkerId: String? = null,
+    val bataiFamilyWorkerName: String? = null,
+    val bataiPartnerId: String? = null,
+    val bataiPartnerName: String? = null,
+    val bataiAgreementId: String? = null,
     @get:PropertyName("isVoided") @field:PropertyName("isVoided") val isVoided: Boolean = false,
     val voidReason: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -259,6 +409,10 @@ data class Expense(
 ) {
     @get:Exclude val amountRupees: Double get() = amountPaise / 100.0
     @get:Exclude val categoryEnum: ExpenseCategory get() = ExpenseCategory.fromString(category)
+    @get:Exclude val displayCategoryLabelEn: String get() =
+        if (categoryEnum == ExpenseCategory.CUSTOM && customCategoryName.isNotBlank()) customCategoryName.trim() else categoryEnum.labelEn
+    @get:Exclude val displayCategoryLabelMr: String get() =
+        if (categoryEnum == ExpenseCategory.CUSTOM && customCategoryName.isNotBlank()) customCategoryName.trim() else categoryEnum.labelMr
     @get:Exclude val scopeEnum: ExpenseScope get() = ExpenseScope.fromString(expenseScope)
     @get:Exclude val applicabilityEnum: CropApplicability get() = CropApplicability.fromString(cropApplicability)
     @get:Exclude val allocationMethodEnum: CropAllocationMethod get() = CropAllocationMethod.fromString(cropAllocationMethod)

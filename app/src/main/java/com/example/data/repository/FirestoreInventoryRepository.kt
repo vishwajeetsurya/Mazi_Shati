@@ -189,6 +189,7 @@ class FirestoreInventoryRepository(
                 actualPayer = actualPayer,
                 paidBy = actualPayer,
                 vendor = item.supplierName,
+                invoiceUrl = item.invoiceUrl,
                 notes = "Cash Outflow from Inventory Purchase",
                 status = "ACTIVE"
             )
@@ -239,7 +240,9 @@ class FirestoreInventoryRepository(
             farmName = farmName,
             cropId = cropId,
             cropName = cropName,
+            linkedExpenseId = linkedExpenseId,
             linkedCashLedgerId = if (totalCostPaise > 0) cashLedgerRef.id else null,
+            invoiceUrl = item.invoiceUrl,
             transactionDateMillis = nowMillis,
             purpose = "Inventory Purchase",
             notes = item.notes
@@ -278,8 +281,86 @@ class FirestoreInventoryRepository(
         cropId: String? = null,
         cropName: String? = null,
         purpose: String = "",
-        notes: String = ""
+        notes: String = "",
+        linkedExpenseId: String? = null,
+        invoiceUrl: String? = null
     ): Boolean {
+        return recordItemUsageInternal(
+            ownerUid = ownerUid,
+            itemId = itemId,
+            quantityUsed = quantityUsed,
+            farmId = farmId,
+            farmName = farmName,
+            plotId = plotId,
+            plotName = plotName,
+            farmSessionId = farmSessionId,
+            cropId = cropId,
+            cropName = cropName,
+            purpose = purpose,
+            notes = notes,
+            linkedExpenseId = linkedExpenseId,
+            invoiceUrl = invoiceUrl,
+            createCropCostAllocation = linkedExpenseId.isNullOrBlank()
+        ) != null
+    }
+
+    /**
+     * Deducts inventory stock when consumed from an Add Expense entry and links the
+     * resulting USAGE [InventoryTransaction] to [linkedExpenseId] without creating a
+     * duplicate CropCostAllocation. Returns the created transaction ID or null if skipped.
+     */
+    suspend fun recordItemUsageForExpense(
+        ownerUid: String,
+        itemId: String,
+        quantityUsed: Double,
+        linkedExpenseId: String,
+        farmId: String? = null,
+        farmName: String? = null,
+        plotId: String? = null,
+        plotName: String? = null,
+        farmSessionId: String? = null,
+        cropId: String? = null,
+        cropName: String? = null,
+        purpose: String = "",
+        notes: String = "",
+        invoiceUrl: String? = null
+    ): String? {
+        return recordItemUsageInternal(
+            ownerUid = ownerUid,
+            itemId = itemId,
+            quantityUsed = quantityUsed,
+            farmId = farmId,
+            farmName = farmName,
+            plotId = plotId,
+            plotName = plotName,
+            farmSessionId = farmSessionId,
+            cropId = cropId,
+            cropName = cropName,
+            purpose = purpose,
+            notes = notes,
+            linkedExpenseId = linkedExpenseId,
+            invoiceUrl = invoiceUrl,
+            createCropCostAllocation = false
+        )
+    }
+
+    private suspend fun recordItemUsageInternal(
+        ownerUid: String,
+        itemId: String,
+        quantityUsed: Double,
+        farmId: String? = null,
+        farmName: String? = null,
+        plotId: String? = null,
+        plotName: String? = null,
+        farmSessionId: String? = null,
+        cropId: String? = null,
+        cropName: String? = null,
+        purpose: String = "",
+        notes: String = "",
+        linkedExpenseId: String? = null,
+        invoiceUrl: String? = null,
+        createCropCostAllocation: Boolean = true
+    ): String? {
         require(ownerUid.isNotBlank() && itemId.isNotBlank()) { "Valid IDs required." }
         require(quantityUsed > 0) { "Quantity used must be greater than zero." }
 
@@ -287,19 +368,21 @@ class FirestoreInventoryRepository(
         val itemRef = userDoc.collection("inventory_items").document(itemId)
 
         try {
-            val snap = withTimeoutOrNull(2000L) { itemRef.get().await() } ?: return false
-            if (!snap.exists()) return false
+            val snap = withTimeoutOrNull(2000L) { itemRef.get().await() } ?: return null
+            if (!snap.exists()) return null
 
-            val item = snap.toObject(InventoryItem::class.java) ?: return false
+            val item = snap.toObject(InventoryItem::class.java) ?: return null
             val actualConsumed = quantityUsed.coerceAtMost(item.remainingQuantity)
-            if (actualConsumed <= 0.0) return false
+            if (actualConsumed <= 0.0) return null
 
             val updatedRemaining = (item.remainingQuantity - actualConsumed).coerceAtLeast(0.0)
             val allocatedCostPaise = (actualConsumed * item.unitPricePaise).roundToLong()
             val nowMillis = System.currentTimeMillis()
 
             val txRef = userDoc.collection("inventory_transactions").document()
-            val allocationRef = userDoc.collection("cropCostAllocations").document()
+            val allocationRef = if (createCropCostAllocation) {
+                userDoc.collection("cropCostAllocations").document()
+            } else null
 
             val batch = firestore.batch()
 
@@ -312,32 +395,34 @@ class FirestoreInventoryRepository(
                 )
             )
 
-            // 2. Create CropCostAllocation (NO CashLedger / Expense cash outflow created!)
-            val cropAllocation = CropCostAllocation(
-                id = allocationRef.id,
-                ownerUid = ownerUid,
-                inventoryItemId = itemId,
-                inventoryTransactionId = txRef.id,
-                itemName = item.name,
-                category = item.category,
-                quantityConsumed = actualConsumed,
-                unit = item.unit,
-                unitPricePaise = item.unitPricePaise,
-                allocatedCostPaise = allocatedCostPaise,
-                farmId = farmId,
-                farmName = farmName,
-                plotId = plotId,
-                plotName = plotName,
-                farmSessionId = farmSessionId,
-                cropId = cropId,
-                cropName = cropName,
-                allocationDateMillis = nowMillis,
-                purpose = purpose,
-                notes = notes
-            )
-            batch.set(allocationRef, cropAllocation)
+            // 2. Create CropCostAllocation only for standalone inventory usage (NO duplicate cost when linked to Expense)
+            if (allocationRef != null) {
+                val cropAllocation = CropCostAllocation(
+                    id = allocationRef.id,
+                    ownerUid = ownerUid,
+                    inventoryItemId = itemId,
+                    inventoryTransactionId = txRef.id,
+                    itemName = item.name,
+                    category = item.category,
+                    quantityConsumed = actualConsumed,
+                    unit = item.unit,
+                    unitPricePaise = item.unitPricePaise,
+                    allocatedCostPaise = allocatedCostPaise,
+                    farmId = farmId,
+                    farmName = farmName,
+                    plotId = plotId,
+                    plotName = plotName,
+                    farmSessionId = farmSessionId,
+                    cropId = cropId,
+                    cropName = cropName,
+                    allocationDateMillis = nowMillis,
+                    purpose = purpose,
+                    notes = notes
+                )
+                batch.set(allocationRef, cropAllocation)
+            }
 
-            // 3. Record USAGE InventoryTransaction linked to the CropCostAllocation
+            // 3. Record USAGE InventoryTransaction linked to the CropCostAllocation or Expense
             val txDoc = InventoryTransaction(
                 id = txRef.id,
                 ownerUid = ownerUid,
@@ -355,7 +440,9 @@ class FirestoreInventoryRepository(
                 farmSessionId = farmSessionId,
                 cropId = cropId,
                 cropName = cropName,
-                linkedCropCostAllocationId = allocationRef.id,
+                linkedExpenseId = linkedExpenseId,
+                linkedCropCostAllocationId = allocationRef?.id,
+                invoiceUrl = invoiceUrl,
                 transactionDateMillis = nowMillis,
                 purpose = purpose,
                 notes = notes
@@ -363,7 +450,7 @@ class FirestoreInventoryRepository(
             batch.set(txRef, txDoc)
 
             withTimeoutOrNull(2500L) { batch.commit().await() }
-            return true
+            return txRef.id
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "users/$ownerUid/inventory_items/$itemId")
             throw e

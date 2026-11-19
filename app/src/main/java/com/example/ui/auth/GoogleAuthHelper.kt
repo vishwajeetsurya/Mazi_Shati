@@ -119,7 +119,11 @@ fun onGoogleSignInClicked(
 
     scope.launch {
         try {
-            val result = credentialManager.getCredential(context as Activity, request)
+            val activity = findActivity(context) ?: run {
+                onAuthError("Unable to start Google Sign-In from current screen.")
+                return@launch
+            }
+            val result = credentialManager.getCredential(activity, request)
             val credential = result.credential
             if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
@@ -218,3 +222,10 @@ fun GoogleSignInButton(
         }
     }
 }
+
+private tailrec fun findActivity(context: Context): Activity? = when (context) {
+    is Activity -> context
+    is android.content.ContextWrapper -> findActivity(context.baseContext)
+    else -> null
+}
+

@@ -468,6 +468,8 @@ class AppStrings(val isMarathi: Boolean) {
 val MarathiStrings = AppStrings(isMarathi = true)
 val EnglishStrings = AppStrings(isMarathi = false)
 
+val LocalAppStrings = androidx.compose.runtime.staticCompositionLocalOf<AppStrings> { EnglishStrings }
+
 fun getAppStrings(language: AppLanguage): AppStrings {
     return when (language) {
         AppLanguage.MARATHI -> MarathiStrings

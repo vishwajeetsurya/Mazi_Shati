@@ -45,10 +45,23 @@ class EmeraldUiSmokeTest {
             totalIncome = 858379.0,
             totalExpense = 307886.0,
             netProfit = 142500.0,
+            ownerIncome = 500000.0,
+            ownerExpense = 200000.0,
+            ownerNetProfit = 300000.0,
+            bataiIncome = 358379.0,
+            bataiExpense = 107886.0,
+            bataiNetProfit = 250493.0,
+            bataiOwnerShare = 125246.5,
+            bataiPartnerShare = 125246.5,
+            bataiNetSettlement = -15000.0,
             farmsCount = 2,
+            ownerFarmsCount = 1,
+            bataiFarmsCount = 1,
             activeCropsCount = 2,
             workersCount = 4,
             totalAcres = 27.0,
+            ownerAcres = 15.0,
+            bataiAcres = 12.0,
             primaryFarmLocation = "Dhondi Pimpalgaon",
             activeCropNames = listOf("Soybean", "Tur")
         )
@@ -76,9 +89,11 @@ class EmeraldUiSmokeTest {
 
         composeTestRule.onNodeWithTag("dashboard_menu_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dashboard_profile_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_scope_owner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_scope_batai").assertIsDisplayed()
         composeTestRule.onNodeWithText("SMART KRUSHI • KHARIF 2026").assertIsDisplayed()
-        composeTestRule.onNodeWithText("NET SEASON BALANCE").assertIsDisplayed()
-        composeTestRule.onNodeWithText("27 Acres Active • Soybean & Tur").assertIsDisplayed()
+        composeTestRule.onNodeWithText("OWNER FARMS NET PROFIT").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1 Owner Farms • 15 Acres").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("kpi_total_income_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("kpi_total_expenses_card").assertIsDisplayed()
@@ -86,6 +101,14 @@ class EmeraldUiSmokeTest {
         composeTestRule.onNodeWithTag("quick_action_bataai").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_action_stock").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_action_machinery").assertIsDisplayed()
+
+        // Switch to Batai Farms mode and verify strict Batai settlement/shares view
+        composeTestRule.onNodeWithTag("dashboard_scope_batai").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("BATAI NET SETTLEMENT").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("kpi_batai_owner_share_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("kpi_batai_partner_share_card").assertIsDisplayed()
+
         composeTestRule.onNodeWithTag("cycle_overview_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("season_summary_banner").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Report").performScrollTo().assertIsDisplayed()

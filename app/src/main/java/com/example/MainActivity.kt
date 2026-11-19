@@ -1,13 +1,21 @@
 package com.example
 
+import android.Manifest
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
@@ -59,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -67,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +109,7 @@ import com.example.ui.farm.FarmCropViewModel
 import com.example.ui.harvest.HarvestSaleScreen
 import com.example.ui.harvest.HarvestSaleViewModel
 import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.ThemeMode
 import com.example.ui.inventory.InventoryScreen
 import com.example.ui.inventory.InventoryViewModel
@@ -197,12 +208,21 @@ enum class RootBottomTab(
     )
 }
 
+private class LocalizedActivityContextWrapper(
+    base: Context,
+    private val localizedResources: Resources
+) : ContextWrapper(base) {
+    override fun getResources(): Resources = localizedResources
+}
+
 private fun updateLocaleContext(context: Context, language: AppLanguage): Context {
-    val locale = Locale(language.code)
+    val locale = Locale(if (language == AppLanguage.MARATHI) "mr" else "en")
     Locale.setDefault(locale)
-    val config = Configuration(context.resources.configuration)
-    config.setLocale(locale)
-    return context.createConfigurationContext(config)
+    val config = Configuration(context.resources.configuration).apply {
+        setLocale(locale)
+    }
+    val configContext = context.createConfigurationContext(config)
+    return LocalizedActivityContextWrapper(context, configContext.resources)
 }
 
 class MainActivity : ComponentActivity() {
@@ -224,7 +244,10 @@ class MainActivity : ComponentActivity() {
         val prefs = newBase.getSharedPreferences("smartkrushi_farmer_prefs", Context.MODE_PRIVATE)
         val savedLanguageCode = prefs.getString("key_language", AppLanguage.ENGLISH.code) ?: AppLanguage.ENGLISH.code
         val language = AppLanguage.fromCode(savedLanguageCode)
-        super.attachBaseContext(updateLocaleContext(newBase, language))
+        val locale = Locale(if (language == AppLanguage.MARATHI) "mr" else "en")
+        Locale.setDefault(locale)
+        val config = Configuration(newBase.resources.configuration).apply { setLocale(locale) }
+        super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -240,10 +263,35 @@ class MainActivity : ComponentActivity() {
             val localizedContext: Context = remember(authUiState.language) {
                 updateLocaleContext(baseContext, authUiState.language)
             }
+            val localizedConfig: Configuration = remember(localizedContext) {
+                Configuration(localizedContext.resources.configuration)
+            }
+
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { /* Permission result handled gracefully by FarmNotificationScheduler */ }
+
+            LaunchedEffect(authUiState.isAuthenticated) {
+                if (authUiState.isAuthenticated &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        baseContext,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    runCatching {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
 
             val darkTheme = true
 
-            CompositionLocalProvider(LocalContext provides localizedContext) {
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfig,
+                LocalAppStrings provides authUiState.strings
+            ) {
                 KrishiMitraTheme(themeMode = authUiState.themeMode) {
                     if (!authUiState.isAuthenticated) {
                         AuthScreen(
@@ -294,6 +342,22 @@ class MainActivity : ComponentActivity() {
                         }
 
                         fun navigateToRootTab(route: String) {
+                            when (route) {
+                                AppRoutes.FARM_CROP -> {
+                                    if (farmCropUiState.currentTab == com.example.ui.farm.FarmViewTab.CREATE_FARM) {
+                                        farmCropViewModel.cancelCreateFarmFlow()
+                                    } else if (currentRoute == AppRoutes.FARM_CROP &&
+                                        farmCropUiState.currentTab != com.example.ui.farm.FarmViewTab.FARMS
+                                    ) {
+                                        farmCropViewModel.selectTab(com.example.ui.farm.FarmViewTab.FARMS)
+                                    }
+                                }
+                                AppRoutes.BATAI -> {
+                                    if (bataiUiState.currentTab == com.example.ui.batai.BataiTab.CREATE_AGREEMENT) {
+                                        bataiViewModel.selectTab(com.example.ui.batai.BataiTab.AGREEMENTS)
+                                    }
+                                }
+                            }
                             if (currentRoute == route) return
                             navController.navigate(route) {
                                 popUpTo(navController.graph.findStartDestination().id) {

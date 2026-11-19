@@ -70,6 +70,7 @@ import com.example.data.model.inventory.InventoryTransaction
 import com.example.ui.components.BadgeStatus
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HeroKpiCard
+import com.example.ui.components.InvoiceUploadCard
 import com.example.ui.components.KrushiFeatureTopBar
 import com.example.ui.components.KrushiFloatingActionButton
 import com.example.ui.components.KrushiHeroMetric
@@ -439,10 +440,18 @@ private fun InventoryItemCard(
                 }
 
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    StatusBadge(
-                        label = statusBadgeLabel,
-                        status = statusBadgeType
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!item.invoiceUrl.isNullOrBlank()) {
+                            StatusBadge(
+                                label = if (isMarathi) "बिल" else "Bill",
+                                status = BadgeStatus.INFO
+                            )
+                        }
+                        StatusBadge(
+                            label = statusBadgeLabel,
+                            status = statusBadgeType
+                        )
+                    }
                     Text(
                         text = "${item.remainingQuantity} / ${item.totalPurchasedQuantity} ${item.unit}",
                         style = MaterialTheme.typography.labelMedium,
@@ -471,7 +480,11 @@ private fun InventoryItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "दर: ₹${item.unitPriceRupees.toInt()}/${item.unit} • एकूण मूल्य: ₹${item.totalValueRupees.toInt()}",
+                    text = if (isMarathi) {
+                        "दर: ₹${item.unitPriceRupees.toInt()}/${item.unit} • एकूण मूल्य: ₹${item.totalValueRupees.toInt()}"
+                    } else {
+                        "Rate: ₹${item.unitPriceRupees.toInt()}/${item.unit} • Total Value: ₹${item.totalValueRupees.toInt()}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -522,17 +535,15 @@ private fun AddPurchaseContent(
 ) {
     val strings = state.strings
     val form = state.purchaseForm
-    val farms = state.farms
     var nameTouched by remember { mutableStateOf(false) }
     var quantityTouched by remember { mutableStateOf(false) }
     var priceTouched by remember { mutableStateOf(false) }
     val quantityValue = form.quantity.toDoubleOrNull()
     val priceValue = form.unitPriceRupees.toDoubleOrNull()
     val purchaseReady = form.name.isNotBlank() && quantityValue != null && quantityValue > 0.0 &&
-        priceValue != null && priceValue > 0.0 && !form.isSubmitting
+        priceValue != null && priceValue > 0.0 && !form.isSubmitting && !form.isUploadingInvoice
 
     var categoryExpanded by remember { mutableStateOf(false) }
-    var farmExpanded by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -552,8 +563,13 @@ private fun AddPurchaseContent(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                val suggestions = if (isMarathi) {
+                    InventoryViewModel.quickPurchaseSuggestionsMarathi
+                } else {
+                    InventoryViewModel.quickPurchaseSuggestionsEnglish
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(InventoryViewModel.quickPurchaseSuggestionsMarathi) { suggestion ->
+                    items(suggestions) { suggestion ->
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -737,79 +753,43 @@ private fun AddPurchaseContent(
                 }
             }
 
-            // 04 — Additional Information
+            // Optional Invoice Image / Bill Upload + Global Save Action
+            // (Additional Information / Farm restriction removed so inventory stock can be used across ANY farm)
             item {
-                NumberedFormSection(
-                    number = 4,
-                    title = if (isMarathi) "अतिरिक्त माहिती" else "Additional Information",
-                    description = if (isMarathi) "विक्रेता आणि शेत निवडा" else "Supplier name and farm assignment"
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = form.supplierName,
-                            onValueChange = { viewModel.onPurchaseSupplierChange(it) },
-                            label = { Text(strings.supplierLabel) },
-                            placeholder = { Text(strings.supplierHint) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    InvoiceUploadCard(
+                        invoiceUrl = form.invoiceUrl,
+                        isUploading = form.isUploadingInvoice,
+                        isMarathi = isMarathi,
+                        onImageSelected = { uri -> viewModel.onPurchaseInvoiceSelected(uri) },
+                        onRemoveImage = { viewModel.onPurchaseInvoiceRemoved() },
+                        testTagPrefix = "inventory_invoice_upload"
+                    )
 
-                        ExposedDropdownMenuBox(
-                            expanded = farmExpanded,
-                            onExpandedChange = { farmExpanded = it }
-                        ) {
-                            val selectedFarm = farms.find { it.id == form.selectedFarmId }
-                            OutlinedTextField(
-                                value = selectedFarm?.farmName ?: (if (isMarathi) "सामान्य शेत (General)" else "General Farm"),
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(if (isMarathi) "शेत निवडा" else "Select Farm") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = farmExpanded) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                shape = RoundedCornerShape(12.dp)
-                            )
+                    form.errorMessage?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
 
-                            ExposedDropdownMenu(
-                                expanded = farmExpanded,
-                                onDismissRequest = { farmExpanded = false }
-                            ) {
-                                farms.forEach { farm ->
-                                    DropdownMenuItem(
-                                        text = { Text(farm.farmName) },
-                                        onClick = {
-                                            viewModel.onPurchaseFarmSelect(farm.id)
-                                            farmExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        form.errorMessage?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        }
-
-                        form.successMessage?.let {
-                            Text(
-                                it,
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        PrimaryButton(
-                            text = strings.savePurchaseButton,
-                            enabled = purchaseReady,
-                            loading = form.isSubmitting,
-                            onClick = { viewModel.savePurchase() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("save_purchase_btn")
+                    form.successMessage?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
                         )
                     }
+
+                    PrimaryButton(
+                        text = strings.savePurchaseButton,
+                        enabled = purchaseReady,
+                        loading = form.isSubmitting,
+                        onClick = { viewModel.savePurchase() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_purchase_btn")
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
@@ -861,7 +841,10 @@ private fun LogUsageContent(
                             onExpandedChange = { itemExpanded = it }
                         ) {
                             OutlinedTextField(
-                                value = selectedItem?.let { "${it.name} (${it.remainingQuantity} ${it.unit} शिल्लक)" } ?: "",
+                                value = selectedItem?.let {
+                                    if (isMarathi) "${it.name} (${it.remainingQuantity} ${it.unit} शिल्लक)"
+                                    else "${it.name} (${it.remainingQuantity} ${it.unit} left)"
+                                } ?: "",
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text(strings.selectItemToUse) },
@@ -945,7 +928,7 @@ private fun LogUsageContent(
                                 viewModel.onUsageQuantityChange(it)
                             },
                             label = { Text(strings.quantityToUse) },
-                            placeholder = { Text("उदा. 4") },
+                            placeholder = { Text(if (isMarathi) "उदा. 4" else "e.g. 4") },
                             isError = quantityTouched && (usageQuantity == null || usageQuantity <= 0.0),
                             supportingText = if (quantityTouched && (usageQuantity == null || usageQuantity <= 0.0)) {
                                 { Text(if (isMarathi) "प्रमाण शून्यापेक्षा जास्त असावे" else "Quantity must be greater than zero") }

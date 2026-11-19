@@ -74,6 +74,12 @@ data class AttendanceFormState(
     val selectedCropId: String? = null,
     val workDescription: String = "",
     val customWageRateRupees: String = "",
+    val isBataiFamilyMember: Boolean = false,
+    val selectedBataiPartnerId: String? = null,
+    val selectedBataiAgreementId: String? = null,
+    val isAddingNewFamilyMember: Boolean = false,
+    val newFamilyMemberName: String = "",
+    val newFamilyMemberPhone: String = "",
     val isUnpaidFamilyLabour: Boolean = false,
     val notes: String = "",
     @StringRes val workerErrorRes: Int? = null,
@@ -103,13 +109,14 @@ data class LabourUiState(
     val farms: List<Farm> = emptyList(),
     val activeCrops: List<SessionCrop> = emptyList(),
     val partners: List<Partner> = emptyList(),
+    val agreements: List<com.example.data.model.batai.BataiAgreement> = emptyList(),
     val workerForm: WorkerFormState = WorkerFormState(),
     val attendanceForm: AttendanceFormState = AttendanceFormState(),
     val payoutForm: PayoutFormState = PayoutFormState(),
     val selectedDateMillis: Long = FirestoreLabourRepository.getStartOfDay(),
     val searchQuery: String = "",
-    val language: AppLanguage = AppLanguage.MARATHI,
-    val strings: AppStrings = getAppStrings(AppLanguage.MARATHI),
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val strings: AppStrings = getAppStrings(AppLanguage.ENGLISH),
     val isLoading: Boolean = false,
     val totalTodayWageRupees: Double = 0.0,
     val todayPresentCount: Int = 0,
@@ -203,6 +210,10 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
         if (uid.isNotBlank()) bataiRepo.observePartners(uid) else flowOf(emptyList())
     }
 
+    private val _agreementsFlow = _uidFlow.flatMapLatest { uid ->
+        if (uid.isNotBlank()) bataiRepo.observeAgreements(uid) else flowOf(emptyList())
+    }
+
     private data class FormBundle(
         val tab: LabourTab,
         val wForm: WorkerFormState,
@@ -218,7 +229,8 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
         val attendances: List<LabourAttendance>,
         val payouts: List<LabourPayout>,
         val farms: List<Farm>,
-        val partners: List<Partner>
+        val partners: List<Partner>,
+        val agreements: List<com.example.data.model.batai.BataiAgreement>
     )
 
     private val _formBundle = combine(
@@ -230,13 +242,10 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private val _dataBundle = combine(
-        _workersFlow,
-        _attendancesFlow,
-        _payoutsFlow,
-        _farmsFlow,
-        _partnersFlow
-    ) { w, a, p, f, pt ->
-        DataBundle(w, a, p, f, pt)
+        combine(_workersFlow, _attendancesFlow, _payoutsFlow) { w, a, p -> Triple(w, a, p) },
+        combine(_farmsFlow, _partnersFlow, _agreementsFlow) { f, pt, ag -> Triple(f, pt, ag) }
+    ) { (w, a, p), (f, pt, ag) ->
+        DataBundle(w, a, p, f, pt, ag.filter { !it.isArchived })
     }
 
     val uiState: StateFlow<LabourUiState> = combine(_formBundle, _dataBundle) { forms, data ->
@@ -280,12 +289,19 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
         val todayAbsent = todayAttendances.count { it.statusEnum == AttendanceStatus.ABSENT }
         val todayTotalWagePaise = todayAttendances.sumOf { it.earnedAmountPaise }
 
-        val updatedAttendanceForm = if (forms.aForm.selectedWorkerId == null && data.workers.isNotEmpty()) {
-            val firstWorker = data.workers.first()
+        val updatedAttendanceForm = if (forms.aForm.selectedWorkerId == null && !forms.aForm.isAddingNewFamilyMember && data.workers.isNotEmpty()) {
+            val candidateWorkers = if (forms.aForm.isBataiFamilyMember) {
+                data.workers.filter { it.isBataiFamilyLabour || it.workerType == WorkerType.FAMILY_LABOUR.name }.ifEmpty { data.workers }
+            } else {
+                data.workers
+            }
+            val firstWorker = candidateWorkers.first()
             forms.aForm.copy(
                 selectedWorkerId = firstWorker.id,
                 customWageRateRupees = firstWorker.defaultWageRateRupees.toInt().toString(),
-                selectedFarmId = data.farms.firstOrNull()?.id
+                selectedFarmId = forms.aForm.selectedFarmId ?: data.farms.firstOrNull()?.id,
+                selectedBataiPartnerId = forms.aForm.selectedBataiPartnerId ?: firstWorker.bataiPartnerId ?: data.partners.firstOrNull()?.id,
+                selectedBataiAgreementId = forms.aForm.selectedBataiAgreementId ?: data.agreements.firstOrNull()?.id
             )
         } else forms.aForm
 
@@ -304,6 +320,7 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
             payouts = data.payouts,
             farms = data.farms,
             partners = data.partners,
+            agreements = data.agreements,
             workerForm = forms.wForm,
             attendanceForm = updatedAttendanceForm,
             payoutForm = updatedPayoutForm,
@@ -439,16 +456,88 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Attendance Form Actions ---
+    fun onAttendanceBataiFamilyToggle(enabled: Boolean) {
+        val state = uiState.value
+        val familyWorkers = state.workers.filter { it.isBataiFamilyLabour || it.workerType == WorkerType.FAMILY_LABOUR.name }
+        val defaultWorker = if (enabled) familyWorkers.firstOrNull() else state.workers.firstOrNull()
+        val defaultPartnerId = defaultWorker?.bataiPartnerId ?: state.partners.firstOrNull()?.id
+        val defaultAgreementId = state.agreements.firstOrNull { it.partnerId == defaultPartnerId }?.id
+            ?: state.agreements.firstOrNull()?.id
+
+        _attendanceForm.update {
+            it.copy(
+                isBataiFamilyMember = enabled,
+                selectedWorkerId = defaultWorker?.id ?: it.selectedWorkerId,
+                isAddingNewFamilyMember = enabled && familyWorkers.isEmpty(),
+                selectedBataiPartnerId = defaultPartnerId,
+                selectedBataiAgreementId = defaultAgreementId,
+                isUnpaidFamilyLabour = false,
+                customWageRateRupees = if (defaultWorker != null && defaultWorker.defaultWageRatePaise > 0) {
+                    defaultWorker.defaultWageRateRupees.toInt().toString()
+                } else it.customWageRateRupees.ifBlank { "350" },
+                workerErrorRes = null
+            )
+        }
+    }
+
+    fun onAttendanceBataiPartnerSelect(partnerId: String?) {
+        val matchingAgreementId = uiState.value.agreements.firstOrNull { it.partnerId == partnerId }?.id
+            ?: _attendanceForm.value.selectedBataiAgreementId
+        _attendanceForm.update {
+            it.copy(
+                selectedBataiPartnerId = partnerId,
+                selectedBataiAgreementId = matchingAgreementId
+            )
+        }
+    }
+
+    fun onAttendanceBataiAgreementSelect(agreementId: String?) {
+        val agreement = uiState.value.agreements.firstOrNull { it.id == agreementId }
+        _attendanceForm.update {
+            it.copy(
+                selectedBataiAgreementId = agreementId,
+                selectedBataiPartnerId = agreement?.partnerId ?: it.selectedBataiPartnerId
+            )
+        }
+    }
+
+    fun onToggleAddNewFamilyMember(adding: Boolean) {
+        _attendanceForm.update {
+            it.copy(
+                isAddingNewFamilyMember = adding,
+                workerErrorRes = null
+            )
+        }
+    }
+
+    fun onNewFamilyMemberNameChange(name: String) {
+        _attendanceForm.update { it.copy(newFamilyMemberName = name, workerErrorRes = null) }
+    }
+
+    fun onNewFamilyMemberPhoneChange(phone: String) {
+        val filtered = phone.filter { it.isDigit() }.take(10)
+        _attendanceForm.update { it.copy(newFamilyMemberPhone = filtered) }
+    }
+
     fun onAttendanceWorkerSelect(workerId: String) {
         val worker = uiState.value.workers.find { it.id == workerId }
         val dailyRatePaise = worker?.let { LabourAccountingEngine.dailyRatePaise(it, _attendanceForm.value.dateMillis) }
-        val rateStr = dailyRatePaise?.let { String.format(java.util.Locale.US, "%.2f", it / 100.0) } ?: "350"
+        val rateStr = dailyRatePaise?.takeIf { it > 0L }?.let { String.format(java.util.Locale.US, "%.0f", it / 100.0) } ?: "350"
+        val isBataiMember = _attendanceForm.value.isBataiFamilyMember || worker?.isBataiFamilyLabour == true
+        val partnerId = worker?.bataiPartnerId ?: _attendanceForm.value.selectedBataiPartnerId ?: uiState.value.partners.firstOrNull()?.id
+        val agreementId = uiState.value.agreements.firstOrNull { it.partnerId == partnerId }?.id
+            ?: _attendanceForm.value.selectedBataiAgreementId
+            ?: uiState.value.agreements.firstOrNull()?.id
         _attendanceForm.update {
             it.copy(
                 selectedWorkerId = workerId,
+                isAddingNewFamilyMember = false,
                 customWageRateRupees = rateStr,
-                workDescription = worker?.specialty ?: it.workDescription,
-                isUnpaidFamilyLabour = worker?.workerType == WorkerType.FAMILY_LABOUR.name && worker?.isBataiFamilyLabour != true,
+                workDescription = worker?.specialty?.takeIf { s -> s.isNotBlank() } ?: it.workDescription,
+                isBataiFamilyMember = isBataiMember,
+                selectedBataiPartnerId = partnerId,
+                selectedBataiAgreementId = agreementId,
+                isUnpaidFamilyLabour = worker?.workerType == WorkerType.FAMILY_LABOUR.name && !isBataiMember,
                 workerErrorRes = null
             )
         }
@@ -487,10 +576,16 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
         if (uid.isBlank()) return
 
         val form = _attendanceForm.value
-        val worker = uiState.value.workers.find { it.id == form.selectedWorkerId }
-        val rateParsed = if (form.customWageRateRupees.isBlank()) worker?.defaultWageRateRupees else form.customWageRateRupees.toDoubleOrNull()
+        val existingWorker = if (!form.isAddingNewFamilyMember) {
+            uiState.value.workers.find { it.id == form.selectedWorkerId }
+        } else null
+        val rateParsed = if (form.customWageRateRupees.isBlank()) existingWorker?.defaultWageRateRupees else form.customWageRateRupees.toDoubleOrNull()
 
-        val workerErr = if (worker == null) R.string.err_select_worker else null
+        val workerErr = when {
+            form.isBataiFamilyMember && form.isAddingNewFamilyMember && form.newFamilyMemberName.trim().isEmpty() -> R.string.err_worker_name_required
+            !form.isAddingNewFamilyMember && existingWorker == null -> R.string.err_select_worker
+            else -> null
+        }
         val rateErr = if (!form.isUnpaidFamilyLabour && (rateParsed == null || rateParsed <= 0.0)) {
             R.string.err_worker_rate_invalid
         } else null
@@ -502,21 +597,59 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        val validWorker = worker!!
-        val farm = uiState.value.farms.find { it.id == form.selectedFarmId }
-        val appliedRatePaise = ((rateParsed ?: validWorker.defaultWageRateRupees) * 100).toLong()
+        val farm = uiState.value.farms.find { it.id == form.selectedFarmId } ?: uiState.value.farms.firstOrNull()
+        val appliedRatePaise = ((rateParsed ?: existingWorker?.defaultWageRateRupees ?: 350.0) * 100).toLong()
         val multiplier = form.status.multiplier
         val earnedAmountPaise = if (form.isUnpaidFamilyLabour || form.status == AttendanceStatus.ABSENT) {
             0L
         } else {
             (appliedRatePaise * multiplier).toLong()
         }
-        val partnerFamilyWork = validWorker.isBataiFamilyLabour && !form.isUnpaidFamilyLabour
+
+        val partner = uiState.value.partners.firstOrNull { it.id == form.selectedBataiPartnerId }
+            ?: uiState.value.agreements.firstOrNull { it.id == form.selectedBataiAgreementId }?.let { ag ->
+                Partner(id = ag.partnerId, name = ag.partnerName)
+            }
+        val agreement = uiState.value.agreements.firstOrNull { it.id == form.selectedBataiAgreementId }
+            ?: uiState.value.agreements.firstOrNull { it.partnerId == partner?.id && it.farmId == farm?.id }
+            ?: uiState.value.agreements.firstOrNull { it.partnerId == partner?.id }
+
         val selectedCrop = uiState.value.activeCrops.firstOrNull { it.id == form.selectedCropId || it.cropId == form.selectedCropId }
         val selectedFarm = farm ?: uiState.value.farms.firstOrNull { it.id == selectedCrop?.farmId }
 
         viewModelScope.launch {
             try {
+                val validWorker: Worker = if (form.isBataiFamilyMember && form.isAddingNewFamilyMember) {
+                    val newWorker = Worker(
+                        ownerUid = uid,
+                        name = form.newFamilyMemberName.trim(),
+                        phone = form.newFamilyMemberPhone.trim(),
+                        workerType = WorkerType.FAMILY_LABOUR.name,
+                        defaultWageRatePaise = appliedRatePaise,
+                        wageUnit = WageUnit.PER_DAY.name,
+                        specialty = form.workDescription.trim(),
+                        isBataiFamilyLabour = true,
+                        bataiPartnerId = partner?.id,
+                        status = "ACTIVE"
+                    )
+                    val savedId = labourRepo.addWorker(uid, newWorker)
+                    newWorker.copy(id = savedId)
+                } else {
+                    val w = existingWorker!!
+                    if (form.isBataiFamilyMember && (!w.isBataiFamilyLabour || w.bataiPartnerId != partner?.id)) {
+                        val updatedW = w.copy(
+                            isBataiFamilyLabour = true,
+                            bataiPartnerId = partner?.id ?: w.bataiPartnerId
+                        )
+                        try {
+                            labourRepo.updateWorker(uid, updatedW)
+                        } catch (_: Exception) {}
+                        updatedW
+                    } else w
+                }
+
+                val partnerFamilyWork = (form.isBataiFamilyMember || validWorker.isBataiFamilyLabour) && !form.isUnpaidFamilyLabour
+
                 val attendance = LabourAttendance(
                     ownerUid = uid,
                     farmId = selectedFarm?.id ?: "",
@@ -528,9 +661,9 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
                     cropName = selectedCrop?.cropName,
                     workerId = validWorker.id,
                     workerName = validWorker.name,
-                    workerType = validWorker.workerType,
+                    workerType = if (partnerFamilyWork) WorkerType.FAMILY_LABOUR.name else validWorker.workerType,
                     workDateMillis = getStartOfDayMillis(form.dateMillis),
-                    workDescription = form.workDescription.trim(),
+                    workDescription = form.workDescription.trim().ifBlank { "Manual Farm Labour" },
                     status = form.status.name,
                     workQuantity = multiplier,
                     appliedWageRatePaise = appliedRatePaise,
@@ -540,8 +673,12 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
                         partnerFamilyWork -> "PARTNER_FAMILY"
                         else -> "OWNER"
                     },
-                    isFamilyLabour = validWorker.workerType == WorkerType.FAMILY_LABOUR.name,
+                    isFamilyLabour = partnerFamilyWork || validWorker.workerType == WorkerType.FAMILY_LABOUR.name,
                     isPartnerFamilyLabour = partnerFamilyWork,
+                    isBataiFamilyMember = partnerFamilyWork,
+                    bataiPartnerId = if (partnerFamilyWork) (partner?.id ?: validWorker.bataiPartnerId) else null,
+                    bataiPartnerName = if (partnerFamilyWork) (partner?.name ?: agreement?.partnerName) else null,
+                    bataiAgreementId = if (partnerFamilyWork) agreement?.id else null,
                     isUnpaidFamilyLabour = form.isUnpaidFamilyLabour,
                     notes = form.notes.trim()
                 )
@@ -549,6 +686,10 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
                 labourRepo.recordAttendance(uid, attendance)
                 _attendanceForm.update {
                     it.copy(
+                        selectedWorkerId = validWorker.id,
+                        isAddingNewFamilyMember = false,
+                        newFamilyMemberName = "",
+                        newFamilyMemberPhone = "",
                         successMessageRes = R.string.msg_attendance_saved,
                         workerErrorRes = null,
                         rateErrorRes = null

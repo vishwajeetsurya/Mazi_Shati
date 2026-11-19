@@ -197,6 +197,21 @@ class FirestoreExpenseRepository(
         }
     }
 
+    suspend fun deleteExpense(ownerUid: String, expenseId: String) {
+        require(ownerUid.isNotBlank() && expenseId.isNotBlank()) { "Valid IDs required." }
+        val ref = firestore.collection("users")
+            .document(ownerUid)
+            .collection("expenses")
+            .document(expenseId)
+
+        try {
+            withTimeoutOrNull(2500L) { ref.delete().await() }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$ownerUid/expenses/$expenseId")
+            throw e
+        }
+    }
+
     /**
      * Requirement F: Summer land preparation or pre-crop expense linking to a new session.
      * Preserves original amount, date, and history without duplicate accounting.

@@ -1,7 +1,6 @@
 package com.example.ui.organizer
 
 import android.Manifest
-import android.app.DatePickerDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,11 +27,15 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -47,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,18 +98,21 @@ fun FarmOrganizerScreen(
     var noteSearch by remember { mutableStateOf("") }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedCalendarDate by remember { mutableStateOf(LocalDate.now()) }
-    var showAllReminders by remember { mutableStateOf(false) }
+    var showAllReminders by remember { mutableStateOf(true) }
     var noteDraft by remember { mutableStateOf(FarmNote()) }
     var reminderDraft by remember { mutableStateOf(FarmActivityReminder(dueAtMillis = System.currentTimeMillis() + 86_400_000L)) }
     var giveTakeDraft by remember { mutableStateOf(GiveTakeRecord(expectedReturnAtMillis = System.currentTimeMillis() + 86_400_000L)) }
     var noteDialog by remember { mutableStateOf(false) }
     var reminderDialog by remember { mutableStateOf(false) }
     var giveTakeDialog by remember { mutableStateOf(false) }
+    var deleteReminderTarget by remember { mutableStateOf<FarmActivityReminder?>(null) }
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
     }
     val tabs = listOf(
@@ -245,8 +252,10 @@ fun FarmOrganizerScreen(
                                     item = item,
                                     isMarathi = isMarathi,
                                     onEdit = { reminderDraft = item; reminderDialog = true },
+                                    onToggleComplete = { viewModel.toggleReminderCompletion(item) },
                                     onStatus = { status -> viewModel.setReminderStatus(item, status) },
-                                    onPostpone = { viewModel.postponeReminder(item) }
+                                    onPostpone = { viewModel.postponeReminder(item) },
+                                    onDelete = { deleteReminderTarget = item }
                                 )
                             }
                         }
@@ -381,9 +390,42 @@ fun FarmOrganizerScreen(
                 }
             }
         },
-        confirmButton = { Button(enabled = reminderDraft.title.isNotBlank() && reminderDraft.dueAtMillis > System.currentTimeMillis() && !state.saving, shape = RoundedCornerShape(12.dp), onClick = { viewModel.saveReminder(reminderDraft.copy(status = "PENDING")) { reminderDialog = false } }) { Text(text(isMarathi, "Save", "जतन करा")) } },
+        confirmButton = {
+            Button(
+                enabled = reminderDraft.title.isNotBlank() && reminderDraft.dueAtMillis > 0L && !state.saving,
+                shape = RoundedCornerShape(12.dp),
+                onClick = {
+                    val statusToSave = if (reminderDraft.id.isBlank()) "PENDING" else reminderDraft.status.ifBlank { "PENDING" }
+                    viewModel.saveReminder(reminderDraft.copy(status = statusToSave)) { reminderDialog = false }
+                }
+            ) {
+                Text(text(isMarathi, "Save", "जतन करा"))
+            }
+        },
         dismissButton = { TextButton(onClick = { reminderDialog = false }) { Text(text(isMarathi, "Cancel", "रद्द")) } }
     )
+
+    deleteReminderTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteReminderTarget = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(text(isMarathi, "Delete reminder?", "स्मरणपत्र हटवायचे का?"), fontWeight = FontWeight.Bold) },
+            text = { Text(target.title) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteReminder(target) { deleteReminderTarget = null }
+                }) {
+                    Text(text(isMarathi, "Delete", "हटवा"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteReminderTarget = null }) {
+                    Text(text(isMarathi, "Cancel", "रद्द"))
+                }
+            }
+        )
+    }
 
     if (giveTakeDialog) AlertDialog(
         onDismissRequest = { giveTakeDialog = false },
@@ -421,8 +463,10 @@ private fun ReminderCard(
     item: FarmActivityReminder,
     isMarathi: Boolean,
     onEdit: () -> Unit,
+    onToggleComplete: () -> Unit,
     onStatus: (String) -> Unit,
-    onPostpone: () -> Unit
+    onPostpone: () -> Unit,
+    onDelete: () -> Unit
 ) {
     StandardTonalCard(
         modifier = Modifier.fillMaxWidth(),
@@ -431,19 +475,17 @@ private fun ReminderCard(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                Icons.Default.Event,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+            Checkbox(
+                checked = item.status == "COMPLETED",
+                onCheckedChange = { onToggleComplete() }
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(item.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 val start = item.windowStartMillis.takeIf { it > 0L } ?: item.dueAtMillis
                 val end = item.windowEndMillis.takeIf { it > 0L } ?: item.dueAtMillis
-                val whenLabel = if (start != end) "${dateLabel(start)} – ${dateLabel(end)}" else dateLabel(item.dueAtMillis)
+                val whenLabel = if (start != end) "${dateLabel(start, isMarathi)} – ${dateLabel(end, isMarathi)}" else dateLabel(item.dueAtMillis, isMarathi)
                 Text(whenLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 listOf(item.cropName, item.sessionName, item.farmName)
                     .filterNot { it.isNullOrBlank() }
@@ -460,8 +502,15 @@ private fun ReminderCard(
                     }
                 )
             }
-            if (item.status == "PENDING") {
-                Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = text(isMarathi, "Delete reminder", "स्मरणपत्र हटवा"),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+                if (item.status == "PENDING") {
                     TextButton(onClick = onPostpone) { Text(text(isMarathi, "+1 day", "+१ दिवस")) }
                     TextButton(onClick = { onStatus("COMPLETED") }) { Text(text(isMarathi, "Done", "पूर्ण")) }
                     TextButton(onClick = { onStatus("CANCELLED") }) { Text(text(isMarathi, "Cancel", "रद्द")) }
@@ -576,7 +625,7 @@ private fun GiveTakeCard(
             }
             Text("${item.item} · ${item.quantity} ${item.unit}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("${text(isMarathi, "Person", "व्यक्ती")}: ${item.personName}", style = MaterialTheme.typography.bodyMedium)
-            if (item.expectedReturnAtMillis > 0) Text("${text(isMarathi, "Due", "परत तारीख")}: ${dateLabel(item.expectedReturnAtMillis)}", style = MaterialTheme.typography.bodySmall)
+            if (item.expectedReturnAtMillis > 0) Text("${text(isMarathi, "Due", "परत तारीख")}: ${dateLabel(item.expectedReturnAtMillis, isMarathi)}", style = MaterialTheme.typography.bodySmall)
             if (item.notes.isNotBlank()) Text(item.notes, style = MaterialTheme.typography.bodySmall)
             if (item.status == "PENDING" || item.status == "PARTIALLY_RETURNED") {
                 val returned = item.returnedQuantity
@@ -664,25 +713,64 @@ private fun EntityLinkDropdown(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DateButton(millis: Long, isMarathi: Boolean, label: String? = null, onDate: (Long) -> Unit) {
-    val context = LocalContext.current
-    val calendar = remember(millis) { Calendar.getInstance().apply { timeInMillis = millis } }
+    var showPicker by remember { mutableStateOf(false) }
+    val safeMillis = millis.takeIf { it > 0L } ?: System.currentTimeMillis()
+    if (showPicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = safeMillis)
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { selectedUtc ->
+                            val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = selectedUtc
+                            }
+                            val localCal = Calendar.getInstance().apply {
+                                set(
+                                    utcCal.get(Calendar.YEAR),
+                                    utcCal.get(Calendar.MONTH),
+                                    utcCal.get(Calendar.DAY_OF_MONTH),
+                                    9,
+                                    0,
+                                    0
+                                )
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            onDate(localCal.timeInMillis)
+                        }
+                        showPicker = false
+                    }
+                ) {
+                    Text(text(isMarathi, "OK", "निवडा"), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) {
+                    Text(text(isMarathi, "Cancel", "रद्द"))
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
     OutlinedButton(
-        onClick = {
-            DatePickerDialog(context, { _, year, month, day ->
-                val selected = Calendar.getInstance().apply { set(year, month, day, 9, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-                onDate(selected)
-            }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
-        },
+        onClick = { showPicker = true },
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Icon(Icons.Default.Event, contentDescription = null)
         Spacer(Modifier.size(8.dp))
-        Text("${label ?: text(isMarathi, "Date", "तारीख")}: ${dateLabel(millis)}")
+        Text("${label ?: text(isMarathi, "Date", "तारीख")}: ${dateLabel(safeMillis, isMarathi)}")
     }
 }
 
-private fun dateLabel(value: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(value))
+private fun dateLabel(value: Long, isMarathi: Boolean = false): String {
+    val locale = if (isMarathi) Locale("mr") else Locale.ENGLISH
+    return DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(value))
+}
+
 private fun text(isMarathi: Boolean, english: String, marathi: String) = if (isMarathi) marathi else english

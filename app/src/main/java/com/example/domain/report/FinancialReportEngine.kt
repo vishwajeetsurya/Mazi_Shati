@@ -118,6 +118,10 @@ object FinancialReportEngine {
             if (filter.selectedCropId != null && har.cropId != filter.selectedCropId) return@filter false
             if (filter.startDateMillis != null && har.harvestDateMillis < filter.startDateMillis) return@filter false
             if (filter.endDateMillis != null && har.harvestDateMillis > filter.endDateMillis) return@filter false
+            if (filter.managementType != null) {
+                val farm = farms.firstOrNull { it.id == har.farmId }
+                if (farm != null && farm.managementType != filter.managementType) return@filter false
+            }
             true
         }
 
@@ -130,6 +134,10 @@ object FinancialReportEngine {
             if (filter.selectedCropId != null && irr.cropId != filter.selectedCropId) return@filter false
             if (filter.startDateMillis != null && irr.irrigationDateMillis < filter.startDateMillis) return@filter false
             if (filter.endDateMillis != null && irr.irrigationDateMillis > filter.endDateMillis) return@filter false
+            if (filter.managementType != null) {
+                val farm = farms.firstOrNull { it.id == irr.farmId }
+                if (farm != null && farm.managementType != filter.managementType) return@filter false
+            }
             true
         }
 
@@ -141,6 +149,10 @@ object FinancialReportEngine {
             if (filter.selectedCropId != null && alloc.cropId != filter.selectedCropId) return@filter false
             if (filter.startDateMillis != null && alloc.allocationDateMillis < filter.startDateMillis) return@filter false
             if (filter.endDateMillis != null && alloc.allocationDateMillis > filter.endDateMillis) return@filter false
+            if (filter.managementType != null) {
+                val farm = farms.firstOrNull { it.id == alloc.farmId }
+                if (farm != null && farm.managementType != filter.managementType) return@filter false
+            }
             true
         }
 
@@ -161,15 +173,20 @@ object FinancialReportEngine {
         val unallocatedExpensesPaise = totalExpensesPaise - allocatedExpensesPaise
 
         val totalLabourCostPaise = filteredAttendances.sumOf { it.earnedAmountPaise }
+        val partnerFamilyLabourEarningsFromExpenses = accountingExpenses
+            .filter { it.isBataiFamilyMember }
+            .sumOf { it.amountPaise }
         val partnerFamilyLabourEarningsPaise = filteredAttendances
             .filter { it.isPartnerFamilyLabourRecord() }
-            .sumOf { it.earnedAmountPaise }
+            .sumOf { it.earnedAmountPaise } + partnerFamilyLabourEarningsFromExpenses
         val ownerFamilyLabourEarningsPaise = filteredAttendances
             .filter { it.isFamilyLabourRecord() && !it.isPartnerFamilyLabourRecord() }
             .sumOf { it.earnedAmountPaise }
         val partnerFamilyWorkerIds = filteredAttendances
             .filter { it.isPartnerFamilyLabourRecord() }
             .map { it.workerId }
+            .toSet() + accountingExpenses.filter { it.isBataiFamilyMember && !it.bataiFamilyWorkerId.isNullOrBlank() }
+            .mapNotNull { it.bataiFamilyWorkerId }
             .toSet()
         val ownerFamilyWorkerIds = filteredAttendances
             .filter { it.isFamilyLabourRecord() && !it.isPartnerFamilyLabourRecord() }
@@ -203,8 +220,13 @@ object FinancialReportEngine {
             sales = filteredSales,
             irrigationRecords = filteredIrrigation
         )
+        val relevantFarmsForChart = if (filter.managementType != null) {
+            farms.filter { it.managementType == filter.managementType }
+        } else {
+            farms
+        }
         val farmCostChart = FinancialChartDataEngine.farmCosts(
-            farms = farms,
+            farms = relevantFarmsForChart,
             expenses = accountingExpenses,
             attendances = filteredAttendances,
             irrigationRecords = filteredIrrigation
@@ -236,6 +258,10 @@ object FinancialReportEngine {
                 if (filter.selectedPlotId != null && crop.plotId != filter.selectedPlotId) return@filter false
                 if (filter.selectedSessionId != null && crop.sessionId != filter.selectedSessionId) return@filter false
                 if (filter.selectedCropId != null && crop.id != filter.selectedCropId && crop.cropId != filter.selectedCropId) return@filter false
+                if (filter.managementType != null) {
+                    val farm = farms.firstOrNull { it.id == crop.farmId }
+                    if (farm != null && farm.managementType != filter.managementType) return@filter false
+                }
                 true
             } else false
         }
@@ -308,6 +334,10 @@ object FinancialReportEngine {
             if (!plot.isArchived) {
                 if (filter.selectedFarmId != null && plot.farmId != filter.selectedFarmId) return@filter false
                 if (filter.selectedPlotId != null && plot.id != filter.selectedPlotId) return@filter false
+                if (filter.managementType != null) {
+                    val farm = farms.firstOrNull { it.id == plot.farmId }
+                    if (farm != null && farm.managementType != filter.managementType) return@filter false
+                }
                 true
             } else false
         }
@@ -345,10 +375,34 @@ object FinancialReportEngine {
             } else false
         }
 
+        // Unfiltered-by-managementType sales/expenses/attendances for Batai Agreements so Batai Settlement
+        // remains accurate regardless of top-level managementType filter and captures Bataidar family labour across all farms.
+        val allActiveExpenses = expenses.filter { exp ->
+            exp.isActive &&
+                !exp.isLabourPayoutRecord() &&
+                (filter.startDateMillis == null || exp.expenseDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || exp.expenseDateMillis <= filter.endDateMillis)
+        }
+        val allActiveSales = sales.filter { sale ->
+            sale.status == "ACTIVE" &&
+                (filter.startDateMillis == null || sale.saleDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || sale.saleDateMillis <= filter.endDateMillis)
+        }
+        val allActiveAttendances = attendances.filter { att ->
+            !att.isUnpaidFamilyLabour &&
+                (filter.startDateMillis == null || att.workDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || att.workDateMillis <= filter.endDateMillis)
+        }
+        val allActivePayouts = labourPayouts.filter { payout ->
+            !payout.isVoided &&
+                (filter.startDateMillis == null || payout.payoutDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || payout.payoutDateMillis <= filter.endDateMillis)
+        }
+
         val bataiSummaries = relevantBataiAgreements.map { ag ->
             val agFarm = farms.firstOrNull { it.id == ag.farmId }
 
-            val agSales = filteredSales.filter { sale ->
+            val agSales = allActiveSales.filter { sale ->
                 val matchesExplicitId = sale.bataiAgreementId == ag.id
                 val matchesFarm = (sale.bataiAgreementId.isNullOrBlank() && sale.farmId == ag.farmId)
                 if (!matchesExplicitId && !matchesFarm) return@filter false
@@ -387,8 +441,9 @@ object FinancialReportEngine {
                 (sale.totalAmountPaise > 0L && shares == null) || (sale.amountReceivedPaise > 0L && receipt == null)
             }
 
-            val agExpenses = accountingExpenses.filter { exp ->
+            val agExpenses = allActiveExpenses.filter { exp ->
                 if (exp.farmId != ag.farmId) return@filter false
+                if (exp.isBataiFamilyMember) return@filter false // Handled in Bataidar Family Labour Earnings credit section
 
                 if (ag.scopeEnum == com.example.data.model.batai.AssignmentScope.SELECTED_PLOTS && exp.plotId != null) {
                     if (!ag.applicablePlotIds.contains(exp.plotId)) return@filter false
@@ -400,7 +455,7 @@ object FinancialReportEngine {
                 true
             }
 
-            val agLabourAttendances = filteredAttendances.filter { attendance ->
+            val agLabourAttendances = allActiveAttendances.filter { attendance ->
                 if (attendance.farmId != ag.farmId) return@filter false
                 if (ag.scopeEnum == com.example.data.model.batai.AssignmentScope.SELECTED_PLOTS &&
                     attendance.plotId != null && !ag.applicablePlotIds.contains(attendance.plotId)
@@ -410,7 +465,35 @@ object FinancialReportEngine {
                 true
             }
 
-            val agLabourPayouts = filteredPayouts.filter { payout ->
+            // Bataidar family labour attendances across BOTH Owner Farms and Batai Farms for this agreement/partner
+            val agPartnerFamilyAttendances = allActiveAttendances.filter { attendance ->
+                if (!attendance.isPartnerFamilyLabourRecord()) return@filter false
+                if (attendance.workDateMillis < ag.effectiveStartDateMillis) return@filter false
+                if (ag.effectiveEndDateMillis != null && attendance.workDateMillis > ag.effectiveEndDateMillis) return@filter false
+
+                val matchesExplicitAg = !attendance.bataiAgreementId.isNullOrBlank() && attendance.bataiAgreementId == ag.id
+                val matchesPartner = attendance.bataiAgreementId.isNullOrBlank() &&
+                    !ag.partnerId.isBlank() && attendance.bataiPartnerId == ag.partnerId
+                val matchesAgFarm = attendance.bataiAgreementId.isNullOrBlank() &&
+                    attendance.bataiPartnerId.isNullOrBlank() && attendance.farmId == ag.farmId
+                matchesExplicitAg || matchesPartner || matchesAgFarm
+            }
+
+            // Bataidar family labour expenses across BOTH Owner Farms and Batai Farms for this agreement/partner
+            val agPartnerFamilyExpenses = allActiveExpenses.filter { exp ->
+                if (!exp.isBataiFamilyMember) return@filter false
+                if (exp.expenseDateMillis < ag.effectiveStartDateMillis) return@filter false
+                if (ag.effectiveEndDateMillis != null && exp.expenseDateMillis > ag.effectiveEndDateMillis) return@filter false
+
+                val matchesExplicitAg = !exp.bataiAgreementId.isNullOrBlank() && exp.bataiAgreementId == ag.id
+                val matchesPartner = exp.bataiAgreementId.isNullOrBlank() &&
+                    !ag.partnerId.isBlank() && exp.bataiPartnerId == ag.partnerId
+                val matchesAgFarm = exp.bataiAgreementId.isNullOrBlank() &&
+                    exp.bataiPartnerId.isNullOrBlank() && exp.farmId == ag.farmId
+                matchesExplicitAg || matchesPartner || matchesAgFarm
+            }
+
+            val agLabourPayouts = allActivePayouts.filter { payout ->
                 payout.farmId == ag.farmId &&
                     payout.payoutDateMillis >= ag.effectiveStartDateMillis &&
                     (ag.effectiveEndDateMillis == null || payout.payoutDateMillis <= ag.effectiveEndDateMillis)
@@ -436,7 +519,23 @@ object FinancialReportEngine {
                 }
 
                 val b = exp.bataiBreakdown
-                val expenseRule = ag.getRuleForCategory(exp.categoryEnum.bataiWorkCategory)
+                val expenseRule = when {
+                    exp.customCategoryName.isNotBlank() && ag.customWorkRules.any {
+                        it.title.equals(exp.customCategoryName.trim(), ignoreCase = true)
+                    } -> {
+                        val customRule = ag.customWorkRules.first {
+                            it.title.equals(exp.customCategoryName.trim(), ignoreCase = true)
+                        }
+                        ag.payerToResponsibilityRule(exp.categoryEnum.code, customRule.payerEnum)
+                    }
+                    exp.categoryEnum.workRuleCode != null && ag.workDivisionRules.containsKey(exp.categoryEnum.workRuleCode) -> {
+                        val payer = com.example.data.model.batai.WorkExpensePayer.fromString(
+                            ag.workDivisionRules[exp.categoryEnum.workRuleCode]
+                        )
+                        ag.payerToResponsibilityRule(exp.categoryEnum.code, payer)
+                    }
+                    else -> ag.getRuleForCategory(exp.categoryEnum.bataiWorkCategory)
+                }
                 val split = BataiSettlementEngine.resolveExpenseResponsibilities(
                     totalPaise = exp.amountPaise,
                     allocated = exp.allocatedResponsibility,
@@ -464,13 +563,31 @@ object FinancialReportEngine {
                 }
             }
 
-            val partnerFamilyAttendances = agLabourAttendances.filter { it.isPartnerFamilyLabourRecord() }
             val ownerFamilyAttendances = agLabourAttendances
                 .filter { it.isFamilyLabourRecord() && !it.isPartnerFamilyLabourRecord() }
-            val partnerFamilyLabourIncome = partnerFamilyAttendances
-                .sumOf { it.earnedAmountPaise }
+
+            val isBataiFarmId: (String) -> Boolean = { fId ->
+                fId == ag.farmId || farms.firstOrNull { it.id == fId }?.managementType == "PARTNER_MANAGED"
+            }
+
+            val partnerFamilyLabourOnOwnerFarms = agPartnerFamilyAttendances
+                .filter { !isBataiFarmId(it.farmId) }
+                .sumOf { it.earnedAmountPaise } +
+                agPartnerFamilyExpenses
+                    .filter { !isBataiFarmId(it.farmId) }
+                    .sumOf { it.amountPaise }
+
+            val partnerFamilyLabourOnBataiFarms = agPartnerFamilyAttendances
+                .filter { isBataiFarmId(it.farmId) }
+                .sumOf { it.earnedAmountPaise } +
+                agPartnerFamilyExpenses
+                    .filter { isBataiFarmId(it.farmId) }
+                    .sumOf { it.amountPaise }
+
+            val partnerFamilyLabourIncome = partnerFamilyLabourOnOwnerFarms + partnerFamilyLabourOnBataiFarms
             val ownerFamilyLabourIncome = ownerFamilyAttendances.sumOf { it.earnedAmountPaise }
-            val partnerFamilyWorkerIdsForAgreement = partnerFamilyAttendances.map { it.workerId }.toSet()
+            val partnerFamilyWorkerIdsForAgreement = agPartnerFamilyAttendances.map { it.workerId }.toSet() +
+                agPartnerFamilyExpenses.mapNotNull { it.bataiFamilyWorkerId }.filter { it.isNotBlank() }.toSet()
             val ownerFamilyWorkerIdsForAgreement = ownerFamilyAttendances.map { it.workerId }.toSet()
             val regularLabourAttendances = agLabourAttendances.filterNot { it.isFamilyLabourRecord() }
             val labourRule = ag.labourRule
@@ -521,8 +638,12 @@ object FinancialReportEngine {
                 partnerPaidOnBehalfOfOwner += (partnerLabourPaid - labourPartnerResponsibility).coerceAtLeast(0L)
             }
 
-            val partnerFamilyLabourPaid = agLabourPayouts
-                .filter { it.isPartnerFamilyLabour || it.workerId in partnerFamilyWorkerIdsForAgreement }
+            val partnerFamilyLabourPaid = allActivePayouts
+                .filter { payout ->
+                    payout.payoutDateMillis >= ag.effectiveStartDateMillis &&
+                        (ag.effectiveEndDateMillis == null || payout.payoutDateMillis <= ag.effectiveEndDateMillis) &&
+                        ((payout.isPartnerFamilyLabour && payout.farmId == ag.farmId) || payout.workerId in partnerFamilyWorkerIdsForAgreement)
+                }
                 .sumOf { it.amountPaise }
             val ownerFamilyLabourPaid = agLabourPayouts
                 .filter { (it.isFamilyLabour || it.workerId in ownerFamilyWorkerIdsForAgreement) &&
@@ -530,14 +651,17 @@ object FinancialReportEngine {
                 }
                 .sumOf { it.amountPaise }
 
+            val partnerFamilyLabourOutstanding = (partnerFamilyLabourIncome - partnerFamilyLabourPaid).coerceAtLeast(0L)
+
             // Settlement Balance calculation:
             // settlementBalance > 0: Partner owes Owner
-            // settlementBalance < 0: Owner owes Partner (reimburses Bataidar for Owner's share)
+            // settlementBalance < 0: Owner owes Partner (reimburses Bataidar for Owner's share + unpaid Bataidar family labour earnings)
             val settlementBalance = BataiSettlementEngine.signedBalancePaise(
                 ownerPaidPartnerExpensePaise = ownerPaidOnBehalfOfPartner,
                 partnerPaidOwnerExpensePaise = partnerPaidOnBehalfOfOwner,
                 ownerCollectedPartnerRevenuePaise = ownerCollectedPartnerRevenue,
-                partnerCollectedOwnerRevenuePaise = partnerCollectedOwnerRevenue
+                partnerCollectedOwnerRevenuePaise = partnerCollectedOwnerRevenue,
+                unpaidPartnerFamilyLabourCreditPaise = partnerFamilyLabourOutstanding
             )
             val isConfigured = unconfiguredCount == 0
 
@@ -575,8 +699,10 @@ object FinancialReportEngine {
                 ownerPaidOnBehalfOfPartnerPaise = ownerPaidOnBehalfOfPartner,
                 partnerPaidOnBehalfOfOwnerPaise = partnerPaidOnBehalfOfOwner,
                 partnerFamilyLabourIncomePaise = partnerFamilyLabourIncome,
+                partnerFamilyLabourOnOwnerFarmsPaise = partnerFamilyLabourOnOwnerFarms,
+                partnerFamilyLabourOnBataiFarmsPaise = partnerFamilyLabourOnBataiFarms,
                 partnerFamilyLabourPaidPaise = partnerFamilyLabourPaid,
-                partnerFamilyLabourOutstandingPaise = (partnerFamilyLabourIncome - partnerFamilyLabourPaid).coerceAtLeast(0L),
+                partnerFamilyLabourOutstandingPaise = partnerFamilyLabourOutstanding,
                 ownerFamilyLabourIncomePaise = ownerFamilyLabourIncome,
                 ownerFamilyLabourPaidPaise = ownerFamilyLabourPaid,
                 ownerFamilyLabourOutstandingPaise = (ownerFamilyLabourIncome - ownerFamilyLabourPaid).coerceAtLeast(0L),
@@ -589,6 +715,55 @@ object FinancialReportEngine {
                 settlementNoteMr = noteMr
             )
         }
+
+        // --- Strict Owner Farms vs Batai Farms Separation ---
+        val ownerFarmIds = farms.filter { it.managementType != "PARTNER_MANAGED" }.map { it.id }.toSet()
+        val bataiFarmIds = farms.filter { it.managementType == "PARTNER_MANAGED" }.map { it.id }.toSet()
+
+        val ownerFarmsIncomePaise = allActiveSales
+            .filter { (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) && it.farmId in ownerFarmIds }
+            .sumOf { it.totalAmountPaise }
+        val ownerFarmsDirectExpensesPaise = allActiveExpenses
+            .filter { (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) && it.farmId in ownerFarmIds }
+            .sumOf { it.amountPaise }
+        val ownerFarmsLabourPaise = allActiveAttendances
+            .filter { (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) && it.farmId in ownerFarmIds }
+            .sumOf { it.earnedAmountPaise }
+        val ownerFarmsStandaloneIrrPaise = irrigationRecords
+            .filter {
+                it.isActive && it.linkedExpenseId.isNullOrBlank() &&
+                    (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) &&
+                    (filter.startDateMillis == null || it.irrigationDateMillis >= filter.startDateMillis) &&
+                    (filter.endDateMillis == null || it.irrigationDateMillis <= filter.endDateMillis) &&
+                    it.farmId in ownerFarmIds
+            }
+            .sumOf { it.costAmountPaise }
+        val ownerFarmsExpensePaise = ownerFarmsDirectExpensesPaise + ownerFarmsLabourPaise + ownerFarmsStandaloneIrrPaise
+        val ownerFarmsNetProfitPaise = ownerFarmsIncomePaise - ownerFarmsExpensePaise
+
+        val bataiFarmsIncomePaise = allActiveSales
+            .filter { (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) && it.farmId in bataiFarmIds }
+            .sumOf { it.totalAmountPaise }
+        val bataiFarmsDirectExpensesPaise = allActiveExpenses
+            .filter { (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) && it.farmId in bataiFarmIds }
+            .sumOf { it.amountPaise }
+        val bataiFarmsLabourPaise = allActiveAttendances
+            .filter { (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) && it.farmId in bataiFarmIds }
+            .sumOf { it.earnedAmountPaise }
+        val bataiFarmsStandaloneIrrPaise = irrigationRecords
+            .filter {
+                it.isActive && it.linkedExpenseId.isNullOrBlank() &&
+                    (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) &&
+                    (filter.startDateMillis == null || it.irrigationDateMillis >= filter.startDateMillis) &&
+                    (filter.endDateMillis == null || it.irrigationDateMillis <= filter.endDateMillis) &&
+                    it.farmId in bataiFarmIds
+            }
+            .sumOf { it.costAmountPaise }
+        val bataiFarmsExpensePaise = bataiFarmsDirectExpensesPaise + bataiFarmsLabourPaise + bataiFarmsStandaloneIrrPaise
+        val bataiFarmsOwnerSharePaise = bataiSummaries.sumOf { it.ownerRevenueSharePaise - it.ownerExpenseResponsibilityPaise }
+        val bataiFarmsPartnerSharePaise = bataiSummaries.sumOf { it.partnerRevenueSharePaise - it.partnerExpenseResponsibilityPaise }
+        val bataiFarmsFamilyLabourCreditPaise = bataiSummaries.sumOf { it.partnerFamilyLabourOutstandingPaise }
+        val bataiFarmsNetSettlementPaise = bataiSummaries.sumOf { it.settlementBalancePaise }
 
         // --- Buyer Receivables Breakdown ---
         val buyerMap = hashMapOf<String, BuyerReceivablesSummary>()
@@ -636,6 +811,15 @@ object FinancialReportEngine {
             inventoryRemainingValuePaise = inventoryRemainingValuePaise,
             netProfitPaise = netProfitPaise,
             overallRoiPercentage = overallRoiPercentage,
+            ownerFarmsIncomePaise = ownerFarmsIncomePaise,
+            ownerFarmsExpensePaise = ownerFarmsExpensePaise,
+            ownerFarmsNetProfitPaise = ownerFarmsNetProfitPaise,
+            bataiFarmsIncomePaise = bataiFarmsIncomePaise,
+            bataiFarmsExpensePaise = bataiFarmsExpensePaise,
+            bataiFarmsOwnerSharePaise = bataiFarmsOwnerSharePaise,
+            bataiFarmsPartnerSharePaise = bataiFarmsPartnerSharePaise,
+            bataiFarmsFamilyLabourCreditPaise = bataiFarmsFamilyLabourCreditPaise,
+            bataiFarmsNetSettlementPaise = bataiFarmsNetSettlementPaise,
             cropSummaries = cropSummaries,
             plotSummaries = plotSummaries,
             bataiSummaries = bataiSummaries,
@@ -654,8 +838,8 @@ object FinancialReportEngine {
     }
 
     private fun LabourAttendance.isFamilyLabourRecord(): Boolean =
-        isFamilyLabour || isPartnerFamilyLabour || isUnpaidFamilyLabour || workerType.equals("FAMILY_LABOUR", ignoreCase = true)
+        isFamilyLabour || isBataiFamilyMember || isPartnerFamilyLabour || isUnpaidFamilyLabour || workerType.equals("FAMILY_LABOUR", ignoreCase = true)
 
     private fun LabourAttendance.isPartnerFamilyLabourRecord(): Boolean =
-        isPartnerFamilyLabour || payerType.equals("PARTNER_FAMILY", ignoreCase = true)
+        isBataiFamilyMember || isPartnerFamilyLabour || payerType.equals("PARTNER_FAMILY", ignoreCase = true)
 }

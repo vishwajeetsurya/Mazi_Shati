@@ -592,6 +592,17 @@ private fun AttendanceTab(
 
             // 01 — Attendance Details
             item {
+                var partnerExpanded by remember { mutableStateOf(false) }
+                var agreementExpanded by remember { mutableStateOf(false) }
+                val selectableWorkers = remember(workers, form.isBataiFamilyMember) {
+                    if (form.isBataiFamilyMember) {
+                        val familyOnly = workers.filter { it.isBataiFamilyLabour || it.workerType == WorkerType.FAMILY_LABOUR.name }
+                        familyOnly.ifEmpty { workers }
+                    } else workers
+                }
+                val selectedPartner = state.partners.firstOrNull { it.id == form.selectedBataiPartnerId }
+                val selectedAgreement = state.agreements.firstOrNull { it.id == form.selectedBataiAgreementId }
+
                 NumberedFormSection(
                     number = 1,
                     title = stringResource(id = R.string.labour_card_attendance_timing),
@@ -613,47 +624,243 @@ private fun AttendanceTab(
                             )
                         }
 
-                        ExposedDropdownMenuBox(
-                            expanded = workerDropdownExpanded,
-                            onExpandedChange = { workerDropdownExpanded = it }
+                        // Toggle: "Is Bataidar / Batai Family Member working?"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (form.isBataiFamilyMember) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            OutlinedTextField(
-                                value = selectedWorker?.name ?: "",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(strings.selectWorkerLabel) },
-                                isError = form.workerErrorRes != null,
-                                supportingText = form.workerErrorRes?.let { errRes ->
-                                    { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
-                                },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = workerDropdownExpanded) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-
-                            ExposedDropdownMenu(
-                                expanded = workerDropdownExpanded,
-                                onDismissRequest = { workerDropdownExpanded = false }
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                workers.forEach { worker ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(worker.name, fontWeight = FontWeight.Bold)
-                                                Text(
-                                                    text = "${worker.workerType} • ₹${worker.defaultWageRateRupees.toInt()}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            viewModel.onAttendanceWorkerSelect(worker.id)
-                                            workerDropdownExpanded = false
-                                        }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isMarathi) "बटाईदार / बटाई कुटुंबातील सदस्य काम करत आहे का?" else "Is Bataidar / Batai Family Member working?",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (isMarathi) "मालकाच्या किंवा बटाई शेतावरील कामाची मजुरी बटाई हिशोबात जमा होईल" else "Credits family labour wages to Bataidar settlement (Owner or Batai farm)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = form.isBataiFamilyMember,
+                                        onCheckedChange = { viewModel.onAttendanceBataiFamilyToggle(it) },
+                                        modifier = Modifier.testTag("toggle_attendance_batai_family")
                                     )
+                                }
+
+                                AnimatedVisibility(visible = form.isBataiFamilyMember) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = !form.isAddingNewFamilyMember,
+                                                onClick = { viewModel.onToggleAddNewFamilyMember(false) },
+                                                label = {
+                                                    Text(if (isMarathi) "नोंदणीकृत सदस्य निवडा" else "Existing Family Member")
+                                                },
+                                                shape = RoundedCornerShape(999.dp),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            FilterChip(
+                                                selected = form.isAddingNewFamilyMember,
+                                                onClick = { viewModel.onToggleAddNewFamilyMember(true) },
+                                                label = {
+                                                    Text(if (isMarathi) "+ नवीन सदस्य जोडा" else "+ Add New Family Member")
+                                                },
+                                                shape = RoundedCornerShape(999.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("btn_add_new_batai_family_member")
+                                            )
+                                        }
+
+                                        if (form.isAddingNewFamilyMember) {
+                                            OutlinedTextField(
+                                                value = form.newFamilyMemberName,
+                                                onValueChange = { viewModel.onNewFamilyMemberNameChange(it) },
+                                                label = { Text(if (isMarathi) "कुटुंब सदस्याचे नाव *" else "Family Member Name *") },
+                                                placeholder = { Text(if (isMarathi) "उदा. सुरेश पाटील" else "e.g. Suresh Patil") },
+                                                isError = form.workerErrorRes != null,
+                                                supportingText = form.workerErrorRes?.let { errRes ->
+                                                    { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("input_new_batai_family_name"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                singleLine = true
+                                            )
+                                            OutlinedTextField(
+                                                value = form.newFamilyMemberPhone,
+                                                onValueChange = { viewModel.onNewFamilyMemberPhoneChange(it) },
+                                                label = { Text(if (isMarathi) "मोबाईल नंबर (पर्यायी)" else "Mobile Number (Optional)") },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp),
+                                                singleLine = true
+                                            )
+                                        }
+
+                                        if (state.partners.isNotEmpty()) {
+                                            ExposedDropdownMenuBox(
+                                                expanded = partnerExpanded,
+                                                onExpandedChange = { partnerExpanded = it }
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = selectedPartner?.name ?: (if (isMarathi) "बटाईदार निवडा" else "Select Batai Partner"),
+                                                    onValueChange = {},
+                                                    readOnly = true,
+                                                    label = { Text(if (isMarathi) "संबंधित बटाईदार भागीदार" else "Batai Partner") },
+                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = partnerExpanded) },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                ExposedDropdownMenu(
+                                                    expanded = partnerExpanded,
+                                                    onDismissRequest = { partnerExpanded = false }
+                                                ) {
+                                                    state.partners.forEach { p ->
+                                                        DropdownMenuItem(
+                                                            text = { Text(p.name, fontWeight = FontWeight.SemiBold) },
+                                                            onClick = {
+                                                                viewModel.onAttendanceBataiPartnerSelect(p.id)
+                                                                partnerExpanded = false
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (state.agreements.isNotEmpty()) {
+                                            ExposedDropdownMenuBox(
+                                                expanded = agreementExpanded,
+                                                onExpandedChange = { agreementExpanded = it }
+                                            ) {
+                                                val agreementFarmName = state.farms.firstOrNull { it.id == selectedAgreement?.farmId }?.farmName ?: ""
+                                                val agreementDisplay = if (selectedAgreement != null) {
+                                                    "${selectedAgreement.partnerName} ${if (agreementFarmName.isNotBlank()) "• $agreementFarmName" else ""}"
+                                                } else {
+                                                    if (isMarathi) "बटाई करार निवडा" else "Select Batai Agreement"
+                                                }
+                                                OutlinedTextField(
+                                                    value = agreementDisplay,
+                                                    onValueChange = {},
+                                                    readOnly = true,
+                                                    label = { Text(if (isMarathi) "बटाई करार (Settlement Link)" else "Batai Agreement") },
+                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = agreementExpanded) },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                ExposedDropdownMenu(
+                                                    expanded = agreementExpanded,
+                                                    onDismissRequest = { agreementExpanded = false }
+                                                ) {
+                                                    state.agreements.forEach { ag ->
+                                                        val fName = state.farms.firstOrNull { it.id == ag.farmId }?.farmName ?: ""
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text("${ag.partnerName} ${if (fName.isNotBlank()) "• $fName" else ""} (${ag.ownerProfitPercentage.toInt()}/${ag.partnerProfitPercentage.toInt()}%)")
+                                                            },
+                                                            onClick = {
+                                                                viewModel.onAttendanceBataiAgreementSelect(ag.id)
+                                                                agreementExpanded = false
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!form.isAddingNewFamilyMember) {
+                            ExposedDropdownMenuBox(
+                                expanded = workerDropdownExpanded,
+                                onExpandedChange = { workerDropdownExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedWorker?.name ?: "",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = {
+                                        Text(
+                                            if (form.isBataiFamilyMember) {
+                                                if (isMarathi) "बटाई कुटुंबातील सदस्य निवडा" else "Select Bataidar Family Member"
+                                            } else strings.selectWorkerLabel
+                                        )
+                                    },
+                                    isError = form.workerErrorRes != null,
+                                    supportingText = form.workerErrorRes?.let { errRes ->
+                                        { Text(text = stringResource(id = errRes), color = MaterialTheme.colorScheme.error) }
+                                    },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = workerDropdownExpanded) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+
+                                ExposedDropdownMenu(
+                                    expanded = workerDropdownExpanded,
+                                    onDismissRequest = { workerDropdownExpanded = false }
+                                ) {
+                                    selectableWorkers.forEach { worker ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(worker.name, fontWeight = FontWeight.Bold)
+                                                    Text(
+                                                        text = "${if (worker.isBataiFamilyLabour) "Bataidar Family" else worker.workerType} • ₹${worker.defaultWageRateRupees.toInt()}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                viewModel.onAttendanceWorkerSelect(worker.id)
+                                                workerDropdownExpanded = false
+                                            }
+                                        )
+                                    }
+                                    if (form.isBataiFamilyMember) {
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = if (isMarathi) "+ नवीन बटाई कुटुंब सदस्य जोडा" else "+ Add New Family Member",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            },
+                                            onClick = {
+                                                workerDropdownExpanded = false
+                                                viewModel.onToggleAddNewFamilyMember(true)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -696,7 +903,7 @@ private fun AttendanceTab(
                 NumberedFormSection(
                     number = 2,
                     title = stringResource(id = R.string.labour_card_attendance_task),
-                    description = if (isMarathi) "शेतातील काम आणि संबंधित शेत निवडा" else "Specify work task and farm location"
+                    description = if (isMarathi) "शेतातील काम आणि संबंधित शेत (मालक किंवा बटाई शेत) निवडा" else "Specify work task and farm (Owner-Managed or Batai Farm)"
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
@@ -713,8 +920,13 @@ private fun AttendanceTab(
                             onExpandedChange = { farmDropdownExpanded = it }
                         ) {
                             val selectedFarm = farms.find { it.id == form.selectedFarmId }
+                            val farmTypeBadge = when (selectedFarm?.managementType) {
+                                "PARTNER_MANAGED" -> if (isMarathi) " (बटाई शेत)" else " (Batai Farm)"
+                                "OWNER_MANAGED" -> if (isMarathi) " (मालक शेत)" else " (Owner Farm)"
+                                else -> ""
+                            }
                             OutlinedTextField(
-                                value = selectedFarm?.farmName ?: stringResource(id = R.string.labour_general_farm),
+                                value = (selectedFarm?.farmName ?: stringResource(id = R.string.labour_general_farm)) + farmTypeBadge,
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text(stringResource(id = R.string.filter_by_farm)) },
@@ -730,8 +942,26 @@ private fun AttendanceTab(
                                 onDismissRequest = { farmDropdownExpanded = false }
                             ) {
                                 farms.forEach { farm ->
+                                    val badge = if (farm.managementType == "PARTNER_MANAGED") {
+                                        if (isMarathi) "बटाई शेत" else "Batai Farm"
+                                    } else {
+                                        if (isMarathi) "मालक शेत" else "Owner Farm"
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(farm.farmName) },
+                                        text = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(farm.farmName, fontWeight = FontWeight.Medium)
+                                                Text(
+                                                    text = badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        },
                                         onClick = {
                                             viewModel.onAttendanceFarmSelect(farm.id)
                                             farmDropdownExpanded = false
@@ -752,7 +982,7 @@ private fun AttendanceTab(
                     description = if (isMarathi) "आजचा लागू मजुरी दर आणि हजेरी जतन करा" else "Configure daily wage rate & save attendance"
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AnimatedVisibility(visible = selectedWorker?.typeEnum == WorkerType.FAMILY_LABOUR) {
+                        AnimatedVisibility(visible = selectedWorker?.typeEnum == WorkerType.FAMILY_LABOUR && !form.isBataiFamilyMember) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),

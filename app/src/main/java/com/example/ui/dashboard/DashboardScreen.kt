@@ -129,22 +129,28 @@ fun DashboardScreen(
     val isMarathi = state.language == AppLanguage.MARATHI
     var showMenuSheet by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
-    var selectedFarmMode by remember { mutableStateOf("ALL") } // "ALL", "OWNER", "BATAI"
+    var selectedFarmMode by remember { mutableStateOf("OWNER") } // Strict separation: "OWNER" or "BATAI"
+    val isBataiMode = selectedFarmMode == "BATAI"
 
-    val displayedIncome = when (selectedFarmMode) {
-        "OWNER" -> dashboardSummaryState.ownerIncome
-        "BATAI" -> dashboardSummaryState.bataiIncome
-        else -> dashboardSummaryState.totalIncome
+    val displayedIncome = if (isBataiMode) {
+        dashboardSummaryState.bataiIncome
+    } else {
+        dashboardSummaryState.ownerIncome
     }
-    val displayedExpense = when (selectedFarmMode) {
-        "OWNER" -> dashboardSummaryState.ownerExpense
-        "BATAI" -> dashboardSummaryState.bataiExpense
-        else -> dashboardSummaryState.totalExpense
+    val displayedExpense = if (isBataiMode) {
+        dashboardSummaryState.bataiExpense
+    } else {
+        dashboardSummaryState.ownerExpense
     }
-    val displayedNetProfit = when (selectedFarmMode) {
-        "OWNER" -> dashboardSummaryState.ownerNetProfit
-        "BATAI" -> dashboardSummaryState.bataiNetProfit
-        else -> dashboardSummaryState.netProfit
+    val displayedNetProfit = if (isBataiMode) {
+        dashboardSummaryState.bataiNetProfit
+    } else {
+        dashboardSummaryState.ownerNetProfit
+    }
+    val filteredActivities = remember(dashboardSummaryState.recentActivities, isBataiMode) {
+        dashboardSummaryState.recentActivities
+            .filter { it.isBataiFarm == isBataiMode }
+            .take(5)
     }
 
     val effectiveFarmsCount = maxOf(farmsCount, dashboardSummaryState.farmsCount)
@@ -158,10 +164,10 @@ fun DashboardScreen(
             if (isMarathi) "महाराष्ट्र" else "Maharashtra"
         }
     }
-    val formattedAcres = remember(dashboardSummaryState.totalAcres) {
-        val acres = dashboardSummaryState.totalAcres
-        if (acres % 1.0 == 0.0) acres.toLong().toString()
-        else String.format(Locale.US, "%.1f", acres)
+    val modeAcres = if (isBataiMode) dashboardSummaryState.bataiAcres else dashboardSummaryState.ownerAcres
+    val formattedAcres = remember(modeAcres) {
+        if (modeAcres % 1.0 == 0.0) modeAcres.toLong().toString()
+        else String.format(Locale.US, "%.1f", modeAcres)
     }
 
     val topBarTitle = if (isMarathi) "स्मार्ट कृषी • खरीप २०२६" else "SMART KRUSHI • KHARIF 2026"
@@ -172,20 +178,32 @@ fun DashboardScreen(
     }
 
     val cropSummarySubtitle = remember(
-        dashboardSummaryState.totalAcres,
-        dashboardSummaryState.activeCropNames,
-        effectiveFarmsCount,
-        dashboardSummaryState.activeCropsCount,
+        modeAcres,
+        isBataiMode,
+        dashboardSummaryState.ownerFarmsCount,
+        dashboardSummaryState.bataiFarmsCount,
+        dashboardSummaryState.bataiNetSettlement,
         isMarathi
     ) {
-        val cropsJoined = dashboardSummaryState.activeCropNames.take(2).joinToString(" & ")
-        when {
-            isMarathi && cropsJoined.isNotBlank() -> "$formattedAcres एकर सक्रिय • $cropsJoined"
-            isMarathi && effectiveFarmsCount > 0 -> "$effectiveFarmsCount शेत • ${dashboardSummaryState.activeCropsCount} सक्रिय पिके"
-            isMarathi -> "० एकर सक्रिय • तुमचे पहिले शेत जोडा"
-            cropsJoined.isNotBlank() -> "$formattedAcres Acres Active • $cropsJoined"
-            effectiveFarmsCount > 0 -> "$effectiveFarmsCount Farms • ${dashboardSummaryState.activeCropsCount} Active Crops"
-            else -> "0 Acres Active • Add your first farm"
+        if (isBataiMode) {
+            val settlement = dashboardSummaryState.bataiNetSettlement
+            when {
+                dashboardSummaryState.bataiFarmsCount == 0 ->
+                    if (isMarathi) "बटाई शेती उपलब्ध नाही" else "No Batai-managed farms yet"
+                settlement > 0.0 ->
+                    if (isMarathi) "बटाईदाराकडून येणे: ${formatInr(settlement)}" else "Partner owes Owner: ${formatInr(settlement)}"
+                settlement < 0.0 ->
+                    if (isMarathi) "बटाईदाराला देणे: ${formatInr(kotlin.math.abs(settlement))}" else "Owner owes Partner: ${formatInr(kotlin.math.abs(settlement))}"
+                else ->
+                    if (isMarathi) "${dashboardSummaryState.bataiFarmsCount} बटाई शेत • $formattedAcres एकर" else "${dashboardSummaryState.bataiFarmsCount} Batai Farms • $formattedAcres Acres"
+            }
+        } else {
+            when {
+                dashboardSummaryState.ownerFarmsCount > 0 ->
+                    if (isMarathi) "${dashboardSummaryState.ownerFarmsCount} मालकीची शेती • $formattedAcres एकर" else "${dashboardSummaryState.ownerFarmsCount} Owner Farms • $formattedAcres Acres"
+                else ->
+                    if (isMarathi) "० एकर सक्रिय • तुमचे पहिले शेत जोडा" else "0 Acres Active • Add your first farm"
+            }
         }
     }
 
@@ -223,40 +241,45 @@ fun DashboardScreen(
                         )
 
                         // ====================================================
-                        // 1B. OWNER FARMS vs BATAI FARMS SCOPE TOGGLE
+                        // 1B. STRICT OWNER FARMS vs BATAI FARMS MODE TOGGLE
                         // ====================================================
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             listOf(
-                                "ALL" to (if (isMarathi) "सर्व शेती" else "All Farms"),
-                                "OWNER" to (if (isMarathi) "मालकीची शेती (Owner)" else "Owner Farms"),
-                                "BATAI" to (if (isMarathi) "बटाई शेती (Batai)" else "Batai Farms")
+                                "OWNER" to (if (isMarathi) "मालकीची शेती (${dashboardSummaryState.ownerFarmsCount})" else "Owner Farms (${dashboardSummaryState.ownerFarmsCount})"),
+                                "BATAI" to (if (isMarathi) "बटाई शेती (${dashboardSummaryState.bataiFarmsCount})" else "Batai Farms (${dashboardSummaryState.bataiFarmsCount})")
                             ).forEach { (modeKey, modeLabel) ->
                                 val isSelected = selectedFarmMode == modeKey
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable { selectedFarmMode = modeKey }
                                         .testTag("dashboard_scope_${modeKey.lowercase()}"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = if (isSelected) EmeraldContainer else EmeraldSurface,
                                     border = BorderStroke(
                                         1.dp,
                                         if (isSelected) EmeraldMintAccent else EmeraldOutline
                                     )
                                 ) {
-                                    Text(
-                                        text = modeLabel,
-                                        color = if (isSelected) EmeraldMintAccent else EmeraldSecondaryText,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = modeLabel,
+                                            color = if (isSelected) EmeraldMintAccent else EmeraldSecondaryText,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -265,8 +288,16 @@ fun DashboardScreen(
                         // 2. UNBOXED HERO KPI SECTION (Directly on #071917)
                         // ====================================================
                         EmeraldHeroKpiSection(
-                            overline = if (isMarathi) "हंगाम निव्वळ शिल्लक" else "NET SEASON BALANCE",
-                            heroAmount = formatInr(displayedNetProfit),
+                            overline = if (isBataiMode) {
+                                if (isMarathi) "बटाई अंतिम हिशोब (NET SETTLEMENT)" else "BATAI NET SETTLEMENT"
+                            } else {
+                                if (isMarathi) "मालकी शेती निव्वळ नफा" else "OWNER FARMS NET PROFIT"
+                            },
+                            heroAmount = if (isBataiMode) {
+                                formatInr(kotlin.math.abs(dashboardSummaryState.bataiNetSettlement))
+                            } else {
+                                formatInr(displayedNetProfit)
+                            },
                             subtitle = cropSummarySubtitle
                         )
 
@@ -278,12 +309,16 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             EmeraldKpiSummaryCard(
-                                label = if (isMarathi) "एकूण उत्पन्न" else "TOTAL INCOME",
+                                label = if (isBataiMode) {
+                                    if (isMarathi) "बटाई उत्पन्न" else "BATAI INCOME"
+                                } else {
+                                    if (isMarathi) "मालकी उत्पन्न" else "OWNER INCOME"
+                                },
                                 value = formatInr(displayedIncome),
-                                subtitle = when (selectedFarmMode) {
-                                    "OWNER" -> if (isMarathi) "फक्त मालकीची शेती" else "Owner Farms Only"
-                                    "BATAI" -> if (isMarathi) "फक्त बटाई शेती" else "Batai Farms Only"
-                                    else -> if (isMarathi) "बटाई व थेट विक्री" else "Bataai & Direct Sales"
+                                subtitle = if (isBataiMode) {
+                                    if (isMarathi) "फक्त बटाई शेती विक्री" else "Batai Farms Only"
+                                } else {
+                                    if (isMarathi) "फक्त मालकी शेती विक्री" else "Owner Farms Only"
                                 },
                                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                                 onClick = onNavigateToHarvestSales,
@@ -292,12 +327,16 @@ fun DashboardScreen(
                                     .testTag("kpi_total_income_card")
                             )
                             EmeraldKpiSummaryCard(
-                                label = if (isMarathi) "एकूण खर्च" else "TOTAL EXPENSES",
+                                label = if (isBataiMode) {
+                                    if (isMarathi) "बटाई खर्च" else "BATAI EXPENSES"
+                                } else {
+                                    if (isMarathi) "मालकी खर्च" else "OWNER EXPENSES"
+                                },
                                 value = formatInr(displayedExpense),
-                                subtitle = when (selectedFarmMode) {
-                                    "OWNER" -> if (isMarathi) "फक्त मालकीची शेती" else "Owner Farms Only"
-                                    "BATAI" -> if (isMarathi) "फक्त बटाई शेती" else "Batai Farms Only"
-                                    else -> if (isMarathi) "बियाणे, खते व मजुरी" else "Seeds, Fertilizer & Labor"
+                                subtitle = if (isBataiMode) {
+                                    if (isMarathi) "फक्त बटाई शेती खर्च" else "Batai Farms Only"
+                                } else {
+                                    if (isMarathi) "फक्त मालकी शेती खर्च" else "Owner Farms Only"
                                 },
                                 icon = Icons.AutoMirrored.Filled.TrendingDown,
                                 onClick = onNavigateToExpenses,
@@ -305,6 +344,42 @@ fun DashboardScreen(
                                     .weight(1f)
                                     .testTag("kpi_total_expenses_card")
                             )
+                        }
+
+                        // ====================================================
+                        // 3B. BATAI SHARES & FAMILY LABOUR CREDIT STRIP (Batai Mode Only)
+                        // ====================================================
+                        if (isBataiMode) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                EmeraldKpiSummaryCard(
+                                    label = if (isMarathi) "मालक वाटा" else "OWNER SHARE",
+                                    value = formatInr(dashboardSummaryState.bataiOwnerShare),
+                                    subtitle = if (isMarathi) "बटाई निव्वळ वाटा" else "Owner net share",
+                                    icon = Icons.Default.AccountBalance,
+                                    onClick = onNavigateToReports,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("kpi_batai_owner_share_card")
+                                )
+                                EmeraldKpiSummaryCard(
+                                    label = if (isMarathi) "बटाईदार वाटा" else "BATAIDAR SHARE",
+                                    value = formatInr(dashboardSummaryState.bataiPartnerShare),
+                                    subtitle = if (dashboardSummaryState.bataiFamilyLabourCredit > 0.0) {
+                                        if (isMarathi) "+कुटुंब मजुरी ${formatInr(dashboardSummaryState.bataiFamilyLabourCredit)}"
+                                        else "+Family Labour ${formatInr(dashboardSummaryState.bataiFamilyLabourCredit)}"
+                                    } else {
+                                        if (isMarathi) "बटाईदार निव्वळ वाटा" else "Partner net share"
+                                    },
+                                    icon = Icons.Default.Handshake,
+                                    onClick = onNavigateToBatai,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("kpi_batai_partner_share_card")
+                                )
+                            }
                         }
 
                         // ====================================================
@@ -348,7 +423,11 @@ fun DashboardScreen(
                         // 5. COMPARISON PROGRESS CARD ("Current Cycle Overview")
                         // ====================================================
                         EmeraldComparisonProgressCard(
-                            title = if (isMarathi) "सध्याचा हंगाम आढावा" else "Current Cycle Overview",
+                            title = if (isBataiMode) {
+                                if (isMarathi) "बटाई हंगाम आढावा" else "Batai Farms Cycle Overview"
+                            } else {
+                                if (isMarathi) "मालकी शेती हंगाम आढावा" else "Owner Farms Cycle Overview"
+                            },
                             subtitle = if (isMarathi) "उत्पन्न आणि खर्चाचे प्रमाण" else "Income vs. Expense ratio",
                             headerIcon = Icons.Default.Timeline,
                             incomeLabel = if (isMarathi) "उत्पन्न" else "Income",
@@ -366,7 +445,11 @@ fun DashboardScreen(
                         // ====================================================
                         EmeraldSummaryBannerCard(
                             title = if (isMarathi) "हा हंगाम आतापर्यंत" else "This season so far",
-                            subtitle = if (isMarathi) "एकत्रित प्लॉट आणि बटाई हिशोब" else "Combined plot & Bataai ledger",
+                            subtitle = if (isBataiMode) {
+                                if (isMarathi) "फक्त बटाई शेती व करार हिशोब" else "Batai farms & partner settlement ledger"
+                            } else {
+                                if (isMarathi) "फक्त मालकीच्या शेतीचा हिशोब" else "Owner-managed farms ledger"
+                            },
                             actionText = if (isMarathi) "अहवाल" else "Report",
                             onActionClick = onNavigateToReports,
                             icon = Icons.Default.GridView,
@@ -381,20 +464,24 @@ fun DashboardScreen(
                             )
                         }
 
-                        // Recent Activity Section (only when transactions exist)
-                        if (dashboardSummaryState.recentActivities.isNotEmpty()) {
+                        // Recent Activity Section (strictly scoped to active Owner vs Batai mode)
+                        if (filteredActivities.isNotEmpty()) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SectionHeader(
-                                    title = if (isMarathi) "अलीकडील व्यवहार" else "Recent Ledger",
+                                    title = if (isBataiMode) {
+                                        if (isMarathi) "बटाई शेती व्यवहार" else "Batai Farms Ledger"
+                                    } else {
+                                        if (isMarathi) "मालकी शेती व्यवहार" else "Owner Farms Ledger"
+                                    },
                                     subtitle = if (isMarathi) "ताजे खर्च आणि विक्री नोंदी" else "Latest recorded farm entries",
                                     actionLabel = if (isMarathi) "सर्व पहा" else "View All",
                                     onActionClick = onNavigateToExpenses
                                 )
 
-                                dashboardSummaryState.recentActivities.forEach { activity ->
+                                filteredActivities.forEach { activity ->
                                     val dateStr = remember(activity.dateMillis) {
                                         SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(activity.dateMillis))
                                     }

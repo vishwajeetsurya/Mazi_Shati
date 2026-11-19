@@ -314,4 +314,91 @@ class CropAllocationEngineTest {
         val isMismatched = plotFromOtherFarm.farmId != farm.id || plotFromOtherFarm.ownerId != farm.ownerId
         assertTrue(isMismatched)
     }
+
+    // -------------------------------------------------------------
+    // 13. Work Division Rules & Custom Work Rules Resolution
+    // -------------------------------------------------------------
+    @Test
+    fun testWorkDivisionRulesAndCustomWorkRuleResolution() {
+        val agreement = BataiAgreement(
+            id = "agree_rules",
+            status = "ACTIVE",
+            ownerProfitPercentage = 60.0,
+            partnerProfitPercentage = 40.0,
+            workDivisionRules = mapOf(
+                "PLOUGH" to com.example.data.model.batai.WorkExpensePayer.OWNER.name,
+                "WEED_REMOVE" to com.example.data.model.batai.WorkExpensePayer.PARTNER.name,
+                "SEEDS" to com.example.data.model.batai.WorkExpensePayer.BOTH.name
+            ),
+            customWorkRules = listOf(
+                com.example.data.model.batai.CustomWorkRule(
+                    id = "custom_1",
+                    title = "Tadpatri",
+                    payer = com.example.data.model.batai.WorkExpensePayer.PARTNER.name
+                )
+            )
+        )
+
+        // PLOUGH -> 100% Owner
+        val ploughBreakdown = CropAllocationEngine.calculateBataiResponsibility(
+            amountPaise = 100_000L,
+            agreement = agreement,
+            category = ExpenseCategory.PLOUGH,
+            actualPayer = "OWNER"
+        )
+        assertTrue(ploughBreakdown.isConfigured)
+        assertEquals(100_000L, ploughBreakdown.ownerAmountPaise)
+        assertEquals(0L, ploughBreakdown.partnerAmountPaise)
+        assertEquals(0L, ploughBreakdown.settlementAdjustmentPaise)
+
+        // WEED_REMOVE -> 100% Partner (paid by Owner -> Partner owes Owner ₹1,000 recoverable)
+        val weedBreakdown = CropAllocationEngine.calculateBataiResponsibility(
+            amountPaise = 100_000L,
+            agreement = agreement,
+            category = ExpenseCategory.WEED_REMOVE,
+            actualPayer = "OWNER"
+        )
+        assertTrue(weedBreakdown.isConfigured)
+        assertEquals(0L, weedBreakdown.ownerAmountPaise)
+        assertEquals(100_000L, weedBreakdown.partnerAmountPaise)
+        assertEquals(100_000L, weedBreakdown.settlementAdjustmentPaise)
+        assertTrue(weedBreakdown.statusNote.contains("recoverable"))
+
+        // SEEDS -> BOTH (uses agreement 60/40 share)
+        val seedsBreakdown = CropAllocationEngine.calculateBataiResponsibility(
+            amountPaise = 100_000L,
+            agreement = agreement,
+            category = ExpenseCategory.SEEDS,
+            actualPayer = "PARTNER"
+        )
+        assertTrue(seedsBreakdown.isConfigured)
+        assertEquals(60_000L, seedsBreakdown.ownerAmountPaise)
+        assertEquals(40_000L, seedsBreakdown.partnerAmountPaise)
+        assertEquals(60_000L, seedsBreakdown.settlementAdjustmentPaise)
+
+        // CUSTOM ("Tadpatri") -> 100% Partner via customWorkRules
+        val customBreakdown = CropAllocationEngine.calculateBataiResponsibility(
+            amountPaise = 50_000L,
+            agreement = agreement,
+            category = ExpenseCategory.CUSTOM,
+            actualPayer = "PARTNER",
+            customCategoryName = "Tadpatri"
+        )
+        assertTrue(customBreakdown.isConfigured)
+        assertEquals(0L, customBreakdown.ownerAmountPaise)
+        assertEquals(50_000L, customBreakdown.partnerAmountPaise)
+
+        // Explicit UI override (OWNER) overrides default rule
+        val overrideBreakdown = CropAllocationEngine.calculateBataiResponsibility(
+            amountPaise = 50_000L,
+            agreement = agreement,
+            category = ExpenseCategory.WEED_REMOVE,
+            actualPayer = "PARTNER",
+            overridePayer = com.example.data.model.batai.WorkExpensePayer.OWNER
+        )
+        assertTrue(overrideBreakdown.isConfigured)
+        assertEquals(50_000L, overrideBreakdown.ownerAmountPaise)
+        assertEquals(0L, overrideBreakdown.partnerAmountPaise)
+        assertEquals(50_000L, overrideBreakdown.settlementAdjustmentPaise)
+    }
 }

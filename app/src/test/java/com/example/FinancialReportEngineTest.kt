@@ -483,4 +483,113 @@ class FinancialReportEngineTest {
         assertEquals(-50000L, bataiSummary.settlementBalancePaise)
         assertTrue(bataiSummary.isRuleConfigured)
     }
+
+    @Test
+    fun testBataidarFamilyLabourCreditAcrossOwnerAndBataiFarmsAndStrictSeparation() {
+        val ownerFarm = Farm(id = "owner_farm", farmName = "Owner Farm", managementType = "OWNER_MANAGED")
+        val bataiFarm = Farm(id = "batai_farm", farmName = "Batai Farm", managementType = "PARTNER_MANAGED")
+
+        val agreement = BataiAgreement(
+            id = "ag_batai",
+            partnerId = "partner_1",
+            partnerName = "Suresh Bataidar",
+            farmId = "batai_farm",
+            effectiveStartDateMillis = 0L,
+            ownerProfitPercentage = 50.0,
+            partnerProfitPercentage = 50.0
+        )
+
+        // Owner farm sale ₹10,000 & expense ₹2,000
+        val ownerSale = Sale(
+            id = "sale_owner",
+            farmId = "owner_farm",
+            totalAmountPaise = 1_000_000L,
+            amountReceivedPaise = 1_000_000L,
+            balanceDuePaise = 0L,
+            saleDateMillis = 100L
+        )
+        val ownerExpense = Expense(
+            id = "exp_owner",
+            farmId = "owner_farm",
+            amountPaise = 200_000L,
+            expenseDateMillis = 100L
+        )
+
+        // Batai farm sale ₹6,000 (received by Partner -> Partner collected Owner's ₹3,000 share)
+        val bataiSale = Sale(
+            id = "sale_batai",
+            farmId = "batai_farm",
+            bataiAgreementId = "ag_batai",
+            totalAmountPaise = 600_000L,
+            amountReceivedPaise = 600_000L,
+            balanceDuePaise = 0L,
+            cashReceivedBy = "PARTNER",
+            saleDateMillis = 100L
+        )
+
+        // Bataidar family member works on Owner's farm (₹400 via LabourAttendance) AND on Batai farm (₹300 via LABOUR Expense)
+        val familyAttendanceOnOwnerFarm = LabourAttendance(
+            id = "att_family_owner_farm",
+            farmId = "owner_farm",
+            workerId = "worker_family_1",
+            workerName = "Suresh Wife",
+            workerType = "FAMILY_LABOUR",
+            workDateMillis = 100L,
+            earnedAmountPaise = 40_000L, // ₹400
+            isFamilyLabour = true,
+            isPartnerFamilyLabour = true,
+            isBataiFamilyMember = true,
+            bataiPartnerId = "partner_1",
+            bataiAgreementId = "ag_batai"
+        )
+        val familyExpenseOnBataiFarm = Expense(
+            id = "exp_family_batai_farm",
+            farmId = "batai_farm",
+            category = ExpenseCategory.LABOUR.name,
+            amountPaise = 30_000L, // ₹300
+            expenseDateMillis = 100L,
+            isBataiFamilyMember = true,
+            bataiFamilyWorkerId = "worker_family_2",
+            bataiPartnerId = "partner_1",
+            bataiAgreementId = "ag_batai"
+        )
+
+        val report = FinancialReportEngine.generateReport(
+            filter = ReportFilterState(managementType = "OWNER_MANAGED"),
+            farms = listOf(ownerFarm, bataiFarm),
+            plots = emptyList(),
+            sessionCrops = emptyList(),
+            expenses = listOf(ownerExpense, familyExpenseOnBataiFarm),
+            attendances = listOf(familyAttendanceOnOwnerFarm),
+            inventoryItems = emptyList(),
+            harvests = emptyList(),
+            harvestLots = emptyList(),
+            sales = listOf(ownerSale, bataiSale),
+            buyers = emptyList(),
+            irrigationRecords = emptyList(),
+            bataiAgreements = listOf(agreement)
+        )
+
+        // Strict Owner Farms separation: only Owner farm sale (₹10,000) and Owner farm cost (₹2,000 + ₹400 labour)
+        assertEquals(1_000_000L, report.ownerFarmsIncomePaise)
+        assertEquals(240_000L, report.ownerFarmsExpensePaise)
+        assertEquals(760_000L, report.ownerFarmsNetProfitPaise)
+
+        // Strict Batai Farms separation: only Batai farm sale (₹6,000) and Batai farm expense (₹300)
+        assertEquals(600_000L, report.bataiFarmsIncomePaise)
+        assertEquals(30_000L, report.bataiFarmsExpensePaise)
+
+        // Bataidar Family Labour Earnings credited to settlement:
+        // Partner collected Owner's ₹3,000 revenue share (+300,000 paise)
+        // Minus ₹400 (Owner Farm family labour) + ₹300 (Batai Farm family labour) = ₹700 credit (-70,000 paise)
+        // Net settlement = +230,000 paise (Partner owes Owner ₹2,300)
+        val summary = report.bataiSummaries.single()
+        assertEquals(40_000L, summary.partnerFamilyLabourOnOwnerFarmsPaise)
+        assertEquals(30_000L, summary.partnerFamilyLabourOnBataiFarmsPaise)
+        assertEquals(70_000L, summary.partnerFamilyLabourIncomePaise)
+        assertEquals(70_000L, summary.partnerFamilyLabourOutstandingPaise)
+        assertEquals(230_000L, summary.settlementBalancePaise)
+        assertEquals(70_000L, report.bataiFarmsFamilyLabourCreditPaise)
+        assertEquals(230_000L, report.bataiFarmsNetSettlementPaise)
+    }
 }

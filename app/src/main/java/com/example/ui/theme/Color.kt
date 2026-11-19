@@ -17,6 +17,13 @@ val EmeraldOutline = Color(0xFF1D4742)         // 1dp Card Outline / Divider Str
 val EmeraldTrackDark = Color(0xFF061412)       // Progress Bar Track
 val EmeraldOnMint = Color(0xFF00382B)          // High-contrast dark ink on #2CE6B8 buttons
 
+// SmartKrushi Dark Emerald Expense & Upload Palette
+val ExpenseDarkBg = Color(0xFF041E19)          // Deep dark emerald screen background
+val ExpenseCardSurface = Color(0xFF0B2E26)     // Card & dropdown surface
+val ExpenseEmeraldAccent = Color(0xFF00E699)   // Vibrant emerald border & accent
+val ExpenseTileUnselectedBg = Color(0xFF09241E) // Unselected activity tile background
+val ExpenseTileBorder = Color(0xFF184A3E)      // Subtle tile & input border
+
 // Semantic Status Colors (Deep Emerald Dark-calibrated)
 val StatusSuccessBgDark = Color(0xFF153834)
 val StatusSuccessTextDark = Color(0xFF2CE6B8)

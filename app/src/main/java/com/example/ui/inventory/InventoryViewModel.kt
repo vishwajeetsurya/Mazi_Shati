@@ -1,8 +1,10 @@
 package com.example.ui.inventory
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.media.CloudinaryUploadHelper
 import com.example.data.model.farm.Farm
 import com.example.data.model.inventory.InventoryCategory
 import com.example.data.model.inventory.InventoryItem
@@ -36,14 +38,16 @@ data class PurchaseFormState(
     val name: String = "10:26:26 (IFFCO)",
     val category: InventoryCategory = InventoryCategory.FERTILIZERS,
     val quantity: String = "10",
-    val unit: String = "गोणी (Bags)",
+    val unit: String = "Bags",
     val unitPriceRupees: String = "1470",
     val lowStockThreshold: String = "2",
-    val supplierName: String = "कृषी सेवा केंद्र, बारामती",
+    val supplierName: String = "",
     val selectedFarmId: String? = null,
     val selectedCropId: String? = null,
     val autoCreateExpense: Boolean = true,
     val actualPayer: String = "OWNER",
+    val invoiceUrl: String? = null,
+    val isUploadingInvoice: Boolean = false,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -54,7 +58,7 @@ data class UsageFormState(
     val selectedFarmId: String? = null,
     val selectedCropId: String? = null,
     val quantityToUse: String = "",
-    val purpose: String = "पिकासाठी खत/औषध वापर (Field Application)",
+    val purpose: String = "Field Application",
     val notes: String = "",
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
@@ -69,7 +73,7 @@ data class InventoryUiState(
     val farms: List<Farm> = emptyList(),
     val purchaseForm: PurchaseFormState = PurchaseFormState(),
     val usageForm: UsageFormState = UsageFormState(),
-    val language: AppLanguage = AppLanguage.MARATHI
+    val language: AppLanguage = AppLanguage.ENGLISH
 ) {
     val strings: AppStrings
         get() = getAppStrings(language)
@@ -156,9 +160,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<InventoryUiState> = combine(_formBundle, _dataBundle) { forms, data ->
         val lowStock = data.items.filter { it.isLowStock }
 
-        val updatedPurchaseForm = if (forms.purchaseForm.selectedFarmId == null && data.farms.isNotEmpty()) {
-            forms.purchaseForm.copy(selectedFarmId = data.farms.first().id)
-        } else forms.purchaseForm
+        // Inventory items are global and usable across any farm (no farm restriction forced)
+        val updatedPurchaseForm = forms.purchaseForm
 
         val updatedUsageForm = if (forms.usageForm.selectedItemId == null && data.items.isNotEmpty()) {
             forms.usageForm.copy(
@@ -227,12 +230,42 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         _purchaseForm.update { it.copy(autoCreateExpense = enabled) }
     }
 
+    fun onPurchaseInvoiceSelected(uri: Uri) {
+        _purchaseForm.update { it.copy(isUploadingInvoice = true, errorMessage = null) }
+        viewModelScope.launch {
+            val result = CloudinaryUploadHelper.uploadInvoiceImage(
+                context = getApplication(),
+                ownerUid = currentUid,
+                imageUri = uri
+            )
+            result.fold(
+                onSuccess = { uploaded ->
+                    _purchaseForm.update {
+                        it.copy(invoiceUrl = uploaded.url, isUploadingInvoice = false)
+                    }
+                },
+                onFailure = { err ->
+                    _purchaseForm.update {
+                        it.copy(
+                            isUploadingInvoice = false,
+                            errorMessage = err.localizedMessage ?: "Failed to attach invoice image"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun onPurchaseInvoiceRemoved() {
+        _purchaseForm.update { it.copy(invoiceUrl = null) }
+    }
+
     fun savePurchase() {
         val uid = currentUid
         if (uid.isBlank()) return
 
         val form = _purchaseForm.value
-        if (form.isSubmitting) return
+        if (form.isSubmitting || form.isUploadingInvoice) return
         val strings = uiState.value.strings
 
         val qty = form.quantity.toDoubleOrNull()
@@ -245,7 +278,6 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
         val limit = form.lowStockThreshold.toDoubleOrNull() ?: 2.0
         val pricePaise = (priceRupees * 100).toLong()
-        val farm = uiState.value.farms.find { it.id == form.selectedFarmId }
 
         val item = InventoryItem(
             ownerUid = uid,
@@ -257,6 +289,7 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             unitPricePaise = pricePaise,
             lowStockThreshold = limit,
             supplierName = form.supplierName.trim(),
+            invoiceUrl = form.invoiceUrl,
             status = "ACTIVE"
         )
 
@@ -274,9 +307,9 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                         ownerUid = uid,
                         item = item,
                         autoCreateExpense = form.autoCreateExpense,
-                        farmId = farm?.id,
-                        farmName = farm?.farmName,
-                        cropId = form.selectedCropId,
+                        farmId = null,
+                        farmName = null,
+                        cropId = null,
                         actualPayer = form.actualPayer
                     )
                 }
@@ -376,6 +409,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                 unitPriceRupees = (item.unitPricePaise / 100.0).toInt().toString(),
                 lowStockThreshold = item.lowStockThreshold.toString(),
                 supplierName = item.supplierName,
+                invoiceUrl = item.invoiceUrl,
+                isUploadingInvoice = false,
                 errorMessage = null,
                 successMessage = null
             )
@@ -400,6 +435,19 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     companion object {
+        val quickPurchaseSuggestionsEnglish = listOf(
+            "10:26:26 (IFFCO)",
+            "Urea",
+            "DAP (18:46:0)",
+            "SSP (Single Super Phosphate)",
+            "Diesel Fuel",
+            "0:52:34 (Soluble)",
+            "Fungicide (Saaf)",
+            "Insecticide (Coragen)",
+            "Soybean Seeds (JS 335)",
+            "Tur Seeds (BDN 711)"
+        )
+
         val quickPurchaseSuggestionsMarathi = listOf(
             "10:26:26 (IFFCO)",
             "युरिया (Urea)",

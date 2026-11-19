@@ -10,6 +10,8 @@ data class FarmDocument(
     val mimeType: String = "application/octet-stream",
     val sizeBytes: Long = 0L,
     val storagePath: String = "",
+    val localFilePath: String? = null,
+    val downloadUrl: String? = null,
     val category: String = "Other",
     val farmId: String? = null,
     val farmName: String? = null,

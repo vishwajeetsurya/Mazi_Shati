@@ -18,21 +18,37 @@ object FinancialChartDataEngine {
         attendances: List<LabourAttendance>,
         standaloneIrrigationCostPaise: Long
     ): List<FinancialCategoryChartPoint> {
-        val totals = linkedMapOf<ExpenseCategory, Long>()
+        data class CategoryBucket(val id: String, val label: String, var amountPaise: Long = 0L)
+        val totals = linkedMapOf<String, CategoryBucket>()
+
+        fun add(id: String, label: String, amount: Long) {
+            if (amount == 0L) return
+            val bucket = totals.getOrPut(id) { CategoryBucket(id, label, 0L) }
+            bucket.amountPaise += amount
+        }
+
         expenses.forEach { expense ->
             val category = expense.categoryEnum
-            totals[category] = (totals[category] ?: 0L) + expense.amountPaise
+            val customLabel = expense.customCategoryName.trim()
+            if (category == ExpenseCategory.CUSTOM && customLabel.isNotBlank()) {
+                val customKey = "CUSTOM:${customLabel.uppercase(Locale.US)}"
+                add(customKey, customLabel, expense.amountPaise)
+            } else {
+                add(category.name, category.labelEn, expense.amountPaise)
+            }
         }
         val labour = attendances.sumOf { it.earnedAmountPaise }
-        if (labour != 0L) totals[ExpenseCategory.LABOUR] = (totals[ExpenseCategory.LABOUR] ?: 0L) + labour
-        if (standaloneIrrigationCostPaise != 0L) {
-            totals[ExpenseCategory.IRRIGATION] = (totals[ExpenseCategory.IRRIGATION] ?: 0L) + standaloneIrrigationCostPaise
+        if (labour != 0L) {
+            add(ExpenseCategory.LABOUR.name, ExpenseCategory.LABOUR.labelEn, labour)
         }
-        return totals.entries
-            .filter { it.value != 0L }
-            .sortedByDescending { it.value }
-            .map { (category, value) ->
-                FinancialCategoryChartPoint(category.name, category.labelEn, value)
+        if (standaloneIrrigationCostPaise != 0L) {
+            add(ExpenseCategory.IRRIGATION.name, ExpenseCategory.IRRIGATION.labelEn, standaloneIrrigationCostPaise)
+        }
+        return totals.values
+            .filter { it.amountPaise != 0L }
+            .sortedByDescending { it.amountPaise }
+            .map { bucket ->
+                FinancialCategoryChartPoint(bucket.id, bucket.label, bucket.amountPaise)
             }
     }
 

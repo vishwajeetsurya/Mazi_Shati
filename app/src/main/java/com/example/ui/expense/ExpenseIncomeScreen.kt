@@ -81,7 +81,6 @@ import com.example.data.model.expense.CropAllocationMethod
 import com.example.data.model.expense.CropApplicability
 import com.example.data.model.expense.Expense
 import com.example.data.model.expense.ExpenseCategory
-import com.example.data.model.expense.ExpenseScope
 import com.example.ui.components.BadgeStatus
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HeroKpiCard
@@ -89,9 +88,6 @@ import com.example.ui.components.KrushiFeatureTopBar
 import com.example.ui.components.KrushiFloatingActionButton
 import com.example.ui.components.KrushiHeroMetric
 import com.example.ui.components.KrushiSearchBar
-import com.example.ui.components.NumberedFormSection
-import com.example.ui.components.PrimaryButton
-import com.example.ui.components.SecondaryButton
 import com.example.ui.components.StandardTonalCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.AppLanguage
@@ -272,6 +268,10 @@ fun ExpenseIncomeScreen(
                 viewModel.selectExpenseForDetail(null)
                 viewModel.startEditExpense(expense)
             },
+            onDelete = {
+                viewModel.selectExpenseForDetail(null)
+                viewModel.promptDeleteExpense(expense.id)
+            },
             onVoid = {
                 viewModel.selectExpenseForDetail(null)
                 viewModel.promptVoidExpense(expense.id)
@@ -279,6 +279,46 @@ fun ExpenseIncomeScreen(
             onLinkToSession = {
                 viewModel.selectExpenseForDetail(null)
                 viewModel.promptLinkExpense(expense)
+            }
+        )
+    }
+
+    // Delete Expense Confirmation Dialog
+    state.deleteExpenseDialogId?.let {
+        AlertDialog(
+            onDismissRequest = { viewModel.promptDeleteExpense(null) },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    if (isMarathi) "खर्च नोंद कायमची हटवायची का?" else "Delete Expense Entry?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isMarathi)
+                        "ही खर्च नोंद कायमची हटवली जाईल आणि ती परत आणता येणार नाही."
+                    else
+                        "This expense entry will be permanently deleted from your farm ledger.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.confirmDeleteExpense() },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("btn_confirm_delete_expense")
+                ) {
+                    Text(if (isMarathi) "हटवा (Delete)" else "Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.promptDeleteExpense(null) }) {
+                    Text(if (isMarathi) "रद्द करा" else "Cancel")
+                }
             }
         )
     }
@@ -377,7 +417,10 @@ fun ExpenseIncomeScreen(
                                 onClick = { selectedSessionId = session.id }
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(session.sessionName, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = formatSessionDropdownLabel(session, state.sessionCrops, isMarathi),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         }
                     }
 
@@ -448,14 +491,14 @@ fun ExpenseListView(
     ) {
         state.expenses.filter { exp ->
             if (state.selectedFarmFilterId != null && exp.farmId != state.selectedFarmFilterId) return@filter false
-            if (state.selectedCategoryFilter != null && exp.categoryEnum != state.selectedCategoryFilter) return@filter false
+            if (state.selectedCategoryFilter != null && exp.categoryEnum.toGridCategory() != state.selectedCategoryFilter) return@filter false
             if (state.selectedApplicabilityFilter != null && exp.applicabilityEnum != state.selectedApplicabilityFilter) return@filter false
             if (searchQuery.isNotBlank()) {
                 val q = searchQuery.trim().lowercase()
                 val matchesDesc = exp.description.lowercase().contains(q)
                 val matchesFarm = exp.farmName.lowercase().contains(q)
                 val matchesVendor = exp.vendor.lowercase().contains(q)
-                val matchesCat = exp.categoryEnum.labelEn.lowercase().contains(q) || exp.categoryEnum.labelMr.lowercase().contains(q)
+                val matchesCat = exp.displayCategoryLabelEn.lowercase().contains(q) || exp.displayCategoryLabelMr.lowercase().contains(q)
                 if (!matchesDesc && !matchesFarm && !matchesVendor && !matchesCat) return@filter false
             }
             true
@@ -551,31 +594,14 @@ fun ExpenseListView(
                         }
                     }
 
-                    item {
-                        FilterChip(
-                            selected = state.selectedApplicabilityFilter == CropApplicability.PRE_CROP_UNASSIGNED,
-                            onClick = {
-                                viewModel.setApplicabilityFilter(
-                                    if (state.selectedApplicabilityFilter == CropApplicability.PRE_CROP_UNASSIGNED) null else CropApplicability.PRE_CROP_UNASSIGNED
-                                )
-                            },
-                            label = { Text(if (isMarathi) "पूर्व-हंगाम" else "Pre-Crop / Unallocated") },
-                            shape = RoundedCornerShape(999.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        )
-                    }
-
-                    ExpenseCategory.values().forEach { cat ->
+                    ExpenseCategory.gridCategories.forEach { cat ->
                         item {
                             FilterChip(
                                 selected = state.selectedCategoryFilter == cat,
                                 onClick = {
                                     viewModel.setCategoryFilter(if (state.selectedCategoryFilter == cat) null else cat)
                                 },
-                                label = { Text(if (isMarathi) cat.labelMr else cat.labelEn) },
+                                label = { Text("${cat.emoji} ${if (isMarathi) cat.labelMr else cat.labelEn}") },
                                 shape = RoundedCornerShape(999.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -607,7 +633,8 @@ fun ExpenseListView(
                         expense = expense,
                         isMarathi = isMarathi,
                         currencyFormat = currencyFormat,
-                        onClick = { viewModel.selectExpenseForDetail(expense) }
+                        onClick = { viewModel.selectExpenseForDetail(expense) },
+                        onDeleteClick = { viewModel.promptDeleteExpense(expense.id) }
                     )
                 }
             }
@@ -620,7 +647,8 @@ fun ExpenseCard(
     expense: Expense,
     isMarathi: Boolean,
     currencyFormat: NumberFormat,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit = {}
 ) {
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
@@ -648,11 +676,9 @@ fun ExpenseCard(
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ReceiptLong,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                        Text(
+                            text = expense.categoryEnum.emoji,
+                            fontSize = 20.sp
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -668,7 +694,10 @@ fun ExpenseCard(
                         val locationTag = buildString {
                             append(expense.farmName)
                             if (!expense.plotName.isNullOrBlank()) append(" • ${expense.plotName}")
-                            if (!expense.sessionName.isNullOrBlank()) append(" • ${expense.sessionName}")
+                            if (!expense.sessionName.isNullOrBlank()) {
+                                val cleanSession = expense.sessionName.replace(Regex("(?i)invalid\\s*date"), "").trim(' ', '-', '–')
+                                if (cleanSession.isNotBlank()) append(" • $cleanSession")
+                            }
                         }
                         Text(
                             text = locationTag,
@@ -682,22 +711,37 @@ fun ExpenseCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = currencyFormat.format(expense.amountRupees),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Text(
-                        text = dateFormat.format(Date(expense.expenseDateMillis)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = currencyFormat.format(expense.amountRupees),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = dateFormat.format(Date(expense.expenseDateMillis)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("btn_delete_expense_${expense.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = if (isMarathi) "खर्च हटवा" else "Delete expense",
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
-            // Category + Payer Status Badges
+            // Category + Bill + Payer Status Badges
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -705,17 +749,12 @@ fun ExpenseCard(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusBadge(
-                        label = if (isMarathi) expense.categoryEnum.labelMr else expense.categoryEnum.labelEn,
+                        label = if (isMarathi) expense.displayCategoryLabelMr else expense.displayCategoryLabelEn,
                         status = BadgeStatus.INFO
                     )
-                    if (expense.applicabilityEnum == CropApplicability.PRE_CROP_UNASSIGNED) {
+                    if (!expense.invoiceUrl.isNullOrBlank()) {
                         StatusBadge(
-                            label = if (isMarathi) "पूर्व-हंगाम" else "Pre-Crop",
-                            status = BadgeStatus.WARNING
-                        )
-                    } else {
-                        StatusBadge(
-                            label = if (isMarathi) "पिकांना वाटप" else "Allocated",
+                            label = if (isMarathi) "बिल" else "Bill",
                             status = BadgeStatus.SUCCESS
                         )
                     }
@@ -770,453 +809,7 @@ fun ExpenseCard(
 }
 
 // =================================================================
-// 2. ADD / EDIT EXPENSE FORM VIEW (Numbered Form Sections 01 - 05)
-// =================================================================
-
-@Composable
-fun AddExpenseFormView(
-    state: ExpenseIncomeUiState,
-    viewModel: ExpenseIncomeViewModel,
-    isMarathi: Boolean
-) {
-    val form = state.formState
-    val currentAllocations = viewModel.computeCurrentAllocations()
-    val bataiBreakdown = viewModel.computeCurrentBataiBreakdown()
-    var descriptionTouched by remember(form.editingExpenseId) { mutableStateOf(false) }
-    var amountTouched by remember(form.editingExpenseId) { mutableStateOf(false) }
-    val amountValue = form.amountRupees.toDoubleOrNull()
-    val canSubmit = !form.isSubmitting &&
-        form.description.isNotBlank() &&
-        amountValue != null && amountValue.isFinite() && amountValue > 0.0 &&
-        (form.scope != ExpenseScope.PLOT || !form.selectedPlotId.isNullOrBlank()) &&
-        (form.cropApplicability != CropApplicability.SPECIFIC_CROP || form.selectedCropIds.isNotEmpty())
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 600.dp)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            form.validationError?.let { err ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = err, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            // 01 — Expense Information
-            NumberedFormSection(
-                number = 1,
-                title = if (isMarathi) "खर्चाची माहिती" else "Expense Information",
-                description = if (isMarathi) "खर्चाचा प्रकार आणि तपशील निवडा" else "Select category and enter expense title"
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isMarathi) "खर्चाचा प्रकार (Category) *" else "Expense Category *",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(ExpenseCategory.values()) { cat ->
-                            FilterChip(
-                                selected = form.category == cat,
-                                onClick = { viewModel.onFormCategoryChange(cat) },
-                                label = { Text(if (isMarathi) cat.labelMr else cat.labelEn, style = MaterialTheme.typography.labelSmall) },
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = form.description,
-                        onValueChange = {
-                            descriptionTouched = true
-                            viewModel.onFormDescriptionChange(it)
-                        },
-                        label = { Text(if (isMarathi) "खर्चाचे शीर्षक / तपशील *" else "Expense Title / Description *") },
-                        placeholder = { Text("e.g. 10:26:26 NPK Fertilizer 5 bags / नांगरणी ट्रॅक्टर भाडे") },
-                        isError = descriptionTouched && form.description.isBlank(),
-                        supportingText = if (descriptionTouched && form.description.isBlank()) {
-                            { Text(if (isMarathi) "तपशील आवश्यक आहे" else "Description is required") }
-                        } else null,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("input_expense_description"),
-                        singleLine = true
-                    )
-                }
-            }
-
-            // 02 — Farm and Crop Details
-            NumberedFormSection(
-                number = 2,
-                title = if (isMarathi) "शेत आणि पीक तपशील" else "Farm and Crop Details",
-                description = if (isMarathi) "खर्च लागू असलेले शेत, प्लॉट आणि पिके निवडा" else "Select farm, scope, and applicable crop allocations"
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (isMarathi) "शेत निवडा *" else "Select Farm *",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(state.farms) { farm ->
-                            FilterChip(
-                                selected = form.selectedFarmId == farm.id,
-                                onClick = { viewModel.onFormFarmChange(farm.id) },
-                                label = { Text(farm.farmName) },
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = if (isMarathi) "खर्चाची व्याप्ती (Scope):" else "Expense Scope:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ExpenseScope.values().forEach { scope ->
-                            FilterChip(
-                                selected = form.scope == scope,
-                                onClick = { viewModel.onFormScopeChange(scope) },
-                                label = { Text(if (isMarathi) scope.labelMr else scope.labelEn, style = MaterialTheme.typography.labelSmall) },
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    if (form.scope == ExpenseScope.PLOT || state.farmPlots.isNotEmpty()) {
-                        Text(
-                            text = if (isMarathi) "प्लॉट निवडा ${if (form.scope == ExpenseScope.PLOT) "*" else "(पर्यायी)"}:" else "Select Plot ${if (form.scope == ExpenseScope.PLOT) "*" else "(Optional)"}:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            item {
-                                FilterChip(
-                                    selected = form.selectedPlotId == null,
-                                    onClick = { viewModel.onFormPlotChange(null) },
-                                    label = { Text(if (isMarathi) "प्लॉट नाही" else "No Plot") },
-                                    shape = RoundedCornerShape(999.dp)
-                                )
-                            }
-                            items(state.farmPlots) { plot ->
-                                FilterChip(
-                                    selected = form.selectedPlotId == plot.id,
-                                    onClick = { viewModel.onFormPlotChange(plot.id) },
-                                    label = { Text("${plot.name} (${plot.area} ${plot.unit})") },
-                                    shape = RoundedCornerShape(999.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = if (isMarathi) "लागू पडणारे पीक:" else "Crop Applicability:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(CropApplicability.values()) { app ->
-                            FilterChip(
-                                selected = form.cropApplicability == app,
-                                onClick = { viewModel.onFormApplicabilityChange(app) },
-                                label = { Text(if (isMarathi) app.labelMr else app.labelEn, style = MaterialTheme.typography.labelSmall) },
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                        }
-                    }
-
-                    if (form.cropApplicability != CropApplicability.PRE_CROP_UNASSIGNED) {
-                        Text(
-                            text = if (isMarathi) "हंगाम (Session):" else "Crop Session:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(state.farmSessions) { sess ->
-                                FilterChip(
-                                    selected = form.selectedSessionId == sess.id,
-                                    onClick = { viewModel.onFormSessionChange(sess.id) },
-                                    label = { Text(sess.sessionName) },
-                                    shape = RoundedCornerShape(999.dp)
-                                )
-                            }
-                        }
-
-                        if (state.sessionCrops.isNotEmpty()) {
-                            Text(
-                                text = if (form.cropApplicability == CropApplicability.SPECIFIC_CROP) {
-                                    if (isMarathi) "विशिष्ट पीक निवडा (१००% वाटणी):" else "Select Specific Crop (100%):"
-                                } else {
-                                    if (isMarathi) "लागू पिके निवडा:" else "Select Applicable Crops:"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(state.sessionCrops) { crop ->
-                                    val isSelected = form.selectedCropIds.contains(crop.id) || form.selectedCropIds.contains(crop.cropId)
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { viewModel.onFormCropToggle(crop.id) },
-                                        label = { Text("${crop.cropName} (${crop.allocatedArea} ${crop.unit})") },
-                                        shape = RoundedCornerShape(999.dp)
-                                    )
-                                }
-                            }
-
-                            if (form.cropApplicability == CropApplicability.COMMON || form.cropApplicability == CropApplicability.MULTIPLE_CROPS) {
-                                Text(
-                                    text = if (isMarathi) "वाटणी पद्धत (Method):" else "Allocation Method:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                val allocationMethodsList = listOf(
-                                    CropAllocationMethod.AREA_WEIGHTED to if (isMarathi) "क्षेत्रफळानुसार (Area-Weighted)" else "Area-Weighted",
-                                    CropAllocationMethod.SOWING_RATIO to if (isMarathi) "पेरणी गुणोत्तर (Sowing Ratio)" else "Sowing Ratio",
-                                    CropAllocationMethod.SELECTED_CROPS to if (isMarathi) "समान वाटणी (Equal Split)" else "Equal Split",
-                                    CropAllocationMethod.MANUAL to if (isMarathi) "स्वतः वाटप (Manual)" else "Manual"
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(allocationMethodsList) { (method, label) ->
-                                        FilterChip(
-                                            selected = form.allocationMethod == method,
-                                            onClick = { viewModel.onFormAllocationMethodChange(method) },
-                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                            shape = RoundedCornerShape(999.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (currentAllocations.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = if (isMarathi) "पिकानिहाय वाटप पडताळणी:" else "Calculated Crop Allocations:",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    currentAllocations.forEach { alloc ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(alloc.cropName, style = MaterialTheme.typography.bodySmall)
-                                            Text(
-                                                "₹${alloc.allocatedAmountRupees} (${String.format(Locale.US, "%.1f", alloc.percentage)}%)",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 03 — Payment Information (Prominent Large Currency Input)
-            NumberedFormSection(
-                number = 3,
-                title = if (isMarathi) "रक्कम आणि पेमेंट माहिती" else "Payment Information",
-                description = if (isMarathi) "खर्चाची अचूक रक्कम भरा (₹ INR)" else "Enter the exact expense amount in INR"
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = form.amountRupees,
-                        onValueChange = {
-                            amountTouched = true
-                            viewModel.onFormAmountChange(it)
-                        },
-                        label = { Text(if (isMarathi) "रक्कम (₹ रुपये) *" else "Amount (₹ INR) *") },
-                        placeholder = { Text("2500") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp
-                        ),
-                        leadingIcon = {
-                            Text(
-                                text = "₹",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 12.dp)
-                            )
-                        },
-                        isError = amountTouched && (amountValue == null || !amountValue.isFinite() || amountValue <= 0.0),
-                        supportingText = if (amountTouched && (amountValue == null || !amountValue.isFinite() || amountValue <= 0.0)) {
-                            { Text(if (isMarathi) "रक्कम शून्यापेक्षा जास्त असावी" else "Amount must be greater than zero") }
-                        } else null,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("input_expense_amount"),
-                        singleLine = true
-                    )
-                }
-            }
-
-            // 04 — Responsibility Allocation
-            NumberedFormSection(
-                number = 4,
-                title = if (isMarathi) "जबाबदारी आणि भरणा वाटप" else "Responsibility Allocation",
-                description = if (isMarathi) "प्रत्यक्ष भरणा कोणी केला आणि बटाई नियम" else "Who paid the expense & Batai partner share"
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (isMarathi) "रक्कम कोणी भरली? (Actual Payer):" else "Who actually paid?",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = form.actualPayer == "OWNER",
-                            onClick = { viewModel.onFormPayerChange("OWNER") },
-                            label = { Text(if (isMarathi) "शेतमालक (Owner)" else "Owner") },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = form.actualPayer == "PARTNER",
-                            onClick = { viewModel.onFormPayerChange("PARTNER") },
-                            label = { Text(if (isMarathi) "बटाईदार (Bataidar)" else "Bataidar") },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = bataiBreakdown.statusNote,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (bataiBreakdown.isConfigured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (bataiBreakdown.isConfigured && bataiBreakdown.settlementAdjustmentPaise > 0) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${if (isMarathi) "हिशोब समायोजन (Settlement Adjustment):" else "Settlement adjustment:"} ₹${bataiBreakdown.settlementAdjustmentRupees}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 05 — Additional Information
-            NumberedFormSection(
-                number = 5,
-                title = if (isMarathi) "अतिरिक्त माहिती" else "Additional Information",
-                description = if (isMarathi) "दुकान, पावती क्रमांक आणि टीप (पर्यायी)" else "Vendor, bill reference, and notes (optional)"
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = form.vendor,
-                        onValueChange = { viewModel.onFormVendorChange(it) },
-                        label = { Text(if (isMarathi) "दुकान / कृषी केंद्र (पर्यायी)" else "Vendor / Krushi Kendra (Optional)") },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    OutlinedTextField(
-                        value = form.receiptReference,
-                        onValueChange = { viewModel.onFormReceiptChange(it) },
-                        label = { Text(if (isMarathi) "बिल / पावती क्रमांक (पर्यायी)" else "Bill / Receipt Number (Optional)") },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    OutlinedTextField(
-                        value = form.notes,
-                        onValueChange = { viewModel.onFormNotesChange(it) },
-                        label = { Text(if (isMarathi) "इतर नोंदी (पर्यायी)" else "Notes (Optional)") },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 2
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SecondaryButton(
-                    text = if (isMarathi) "रद्द करा" else "Cancel",
-                    onClick = { viewModel.resetForm() },
-                    modifier = Modifier.weight(1f)
-                )
-
-                PrimaryButton(
-                    text = if (form.isSubmitting) {
-                        if (isMarathi) "जतन करत आहे..." else "Saving..."
-                    } else {
-                        if (isMarathi) "खर्च जतन करा" else "Save Expense"
-                    },
-                    icon = Icons.Default.Check,
-                    enabled = canSubmit,
-                    loading = form.isSubmitting,
-                    onClick = { viewModel.submitExpense() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("btn_save_expense")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
-// =================================================================
-// 3. EXPENSE DETAIL DIALOG (Large Amount Display + Structured Breakdown)
+// 2. EXPENSE DETAIL DIALOG (Large Amount Display + Structured Breakdown)
 // =================================================================
 
 @Composable
@@ -1226,6 +819,7 @@ fun ExpenseDetailDialog(
     currencyFormat: NumberFormat,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onVoid: () -> Unit,
     onLinkToSession: () -> Unit
 ) {
@@ -1237,10 +831,18 @@ fun ExpenseDetailDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusBadge(
-                    label = if (isMarathi) expense.categoryEnum.labelMr else expense.categoryEnum.labelEn,
-                    status = BadgeStatus.INFO
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusBadge(
+                        label = "${expense.categoryEnum.emoji} ${if (isMarathi) expense.displayCategoryLabelMr else expense.displayCategoryLabelEn}",
+                        status = BadgeStatus.INFO
+                    )
+                    if (!expense.invoiceUrl.isNullOrBlank()) {
+                        StatusBadge(
+                            label = if (isMarathi) "बिल संलग्न" else "Invoice Attached",
+                            status = BadgeStatus.SUCCESS
+                        )
+                    }
+                }
                 Text(
                     text = expense.description,
                     fontWeight = FontWeight.Bold,
@@ -1273,9 +875,18 @@ fun ExpenseDetailDialog(
                         DetailRow(label = if (isMarathi) "तारीख:" else "Date:", value = dateFormat.format(Date(expense.expenseDateMillis)))
                         DetailRow(label = if (isMarathi) "शेत:" else "Farm:", value = expense.farmName)
                         if (!expense.plotName.isNullOrBlank()) DetailRow(label = if (isMarathi) "प्लॉट:" else "Plot:", value = expense.plotName)
-                        if (!expense.sessionName.isNullOrBlank()) DetailRow(label = if (isMarathi) "हंगाम:" else "Session:", value = expense.sessionName)
-                        DetailRow(label = if (isMarathi) "व्याप्ती:" else "Scope:", value = if (isMarathi) expense.scopeEnum.labelMr else expense.scopeEnum.labelEn)
-                        DetailRow(label = if (isMarathi) "पीक संबंध:" else "Crop Applicability:", value = if (isMarathi) expense.applicabilityEnum.labelMr else expense.applicabilityEnum.labelEn)
+                        if (!expense.sessionName.isNullOrBlank()) {
+                            val cleanSession = expense.sessionName.replace(Regex("(?i)invalid\\s*date"), "").trim(' ', '-', '–')
+                            if (cleanSession.isNotBlank()) {
+                                DetailRow(label = if (isMarathi) "हंगाम:" else "Session:", value = cleanSession)
+                            }
+                        }
+                        if (!expense.linkedInventoryItemId.isNullOrBlank() && expense.linkedInventoryQuantityUsed > 0.0) {
+                            DetailRow(
+                                label = if (isMarathi) "साठा वजावट:" else "Inventory Deducted:",
+                                value = "${expense.linkedInventoryQuantityUsed} units"
+                            )
+                        }
                     }
                 }
 
@@ -1355,35 +966,43 @@ fun ExpenseDetailDialog(
                 if (expense.applicabilityEnum == CropApplicability.PRE_CROP_UNASSIGNED) {
                     OutlinedButton(
                         onClick = onLinkToSession,
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(imageVector = Icons.Default.Link, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (isMarathi) "हंगामाशी लिंक" else "Link Session")
+                        Text(if (isMarathi) "लिंक" else "Link")
                     }
                 }
                 OutlinedButton(
                     onClick = onEdit,
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isMarathi) "संपादित करा" else "Edit")
+                    Text(if (isMarathi) "संपादन" else "Edit")
                 }
                 OutlinedButton(
-                    onClick = onVoid,
+                    onClick = onDelete,
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isMarathi) "रद्द (Void)" else "Void")
+                    Text(if (isMarathi) "हटवा" else "Delete")
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isMarathi) "बंद करा" else "Close")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onVoid) {
+                    Text(if (isMarathi) "रद्द (Void)" else "Void")
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(if (isMarathi) "बंद करा" else "Close")
+                }
             }
         }
     )

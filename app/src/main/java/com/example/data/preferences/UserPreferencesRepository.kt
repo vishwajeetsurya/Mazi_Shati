@@ -189,8 +189,12 @@ class UserPreferencesRepository(
         languageCode: String? = null,
         themeModeCode: String? = null
     ) {
-        val resolvedLang = languageCode?.let { AppLanguage.fromCode(it) } ?: _userProfile.value.language
-        val resolvedTheme = themeModeCode?.let { ThemeMode.fromCode(it) } ?: _userProfile.value.themeMode
+        val resolvedLang = languageCode
+            ?.trim()
+            ?.takeIf { it.equals("en", ignoreCase = true) || it.equals("mr", ignoreCase = true) }
+            ?.let { AppLanguage.fromCode(it) }
+            ?: _userProfile.value.language
+        val resolvedTheme = themeModeCode?.takeIf { it.isNotBlank() }?.let { ThemeMode.fromCode(it) } ?: _userProfile.value.themeMode
 
         prefs.edit()
             .putString(KEY_UID, uid)
@@ -339,6 +343,15 @@ class UserPreferencesRepository(
     fun setLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
         _userProfile.value = _userProfile.value.copy(language = language)
+        val uid = resolveAuthenticatedUid()
+        if (uid.isNotBlank()) {
+            runCatching {
+                firestoreProvider()
+                    .collection(USERS_COLLECTION)
+                    .document(uid)
+                    .set(mapOf("language" to language.code), SetOptions.merge())
+            }
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {

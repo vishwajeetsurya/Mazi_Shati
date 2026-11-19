@@ -73,12 +73,29 @@ fun FarmDocumentsScreen(
     var archiveDocument by remember { mutableStateOf<FarmDocument?>(null) }
     var exportDocument by remember { mutableStateOf<FarmDocument?>(null) }
     val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.upload(uri, category, selectedFarm, notes) { notes = "" }
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+                // Handled by immediate local copy inside vault_docs in FirestoreDocumentRepository
+            }
+            viewModel.upload(uri, category, selectedFarm, notes) { notes = "" }
+        }
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val destination = result.data?.data
         val document = exportDocument
-        if (destination != null && document != null) viewModel.export(document, destination) { exportDocument = null }
+        if (destination != null && document != null) {
+            viewModel.export(document, destination) { exportResult ->
+                exportDocument = null
+                val msg = if (exportResult.isSuccess) {
+                    if (isMarathi) "दस्तऐवज जतन झाला." else "Document exported successfully."
+                } else {
+                    if (isMarathi) "दस्तऐवज जतन करता आला नाही." else "Could not export this document."
+                }
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     Scaffold(
@@ -169,21 +186,58 @@ fun FarmDocumentsScreen(
                         onOpen = {
                             viewModel.cacheForViewing(document) { result ->
                                 result.onSuccess { file ->
-                                    runCatching {
-                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, document.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                                    }.onFailure { android.widget.Toast.makeText(context, if (isMarathi) "या फाइलसाठी दर्शक उपलब्ध नाही." else "No viewer is installed for this file.", android.widget.Toast.LENGTH_SHORT).show() }
+                                    try {
+                                        val contentUri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            file
+                                        )
+                                        val mime = document.mimeType.ifBlank { "*/*" }
+                                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(contentUri, mime)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        val chooserTitle = if (isMarathi) "दस्तऐवज उघडा" else "Open document"
+                                        val chooser = Intent.createChooser(viewIntent, chooserTitle).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(chooser)
+                                    } catch (e: Exception) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (isMarathi) "ही फाइल उघडण्यासाठी योग्य ॲप उपलब्ध नाही."
+                                            else "Unable to open file. No compatible viewer installed.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }.onFailure { error ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        error.localizedMessage ?: if (isMarathi) "फाइल उघडता आली नाही." else "Could not open this document.",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },
                         onDownload = {
-                            exportDocument = document
-                            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = document.mimeType
-                                putExtra(Intent.EXTRA_TITLE, document.fileName)
+                            try {
+                                exportDocument = document
+                                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = document.mimeType.ifBlank { "application/octet-stream" }
+                                    putExtra(Intent.EXTRA_TITLE, document.fileName)
+                                }
+                                exportPicker.launch(intent)
+                            } catch (e: Exception) {
+                                exportDocument = null
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (isMarathi) "फाइल सेव्ह डायलॉग उघडता आला नाही." else "Could not open file save dialog.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
-                            exportPicker.launch(intent)
                         },
                         onEdit = { editDocument = document },
                         onArchive = { archiveDocument = document }

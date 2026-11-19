@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 data class FinancialReportUiState(
     val isLoading: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,
+    val selectedManagementType: String = "OWNER_MANAGED", // "OWNER_MANAGED" or "PARTNER_MANAGED"
     val farms: List<Farm> = emptyList(),
     val plots: List<Plot> = emptyList(),
     val sessionCrops: List<SessionCrop> = emptyList(),
@@ -171,7 +172,8 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                     selectedPlotId = state.selectedPlotId,
                     selectedCropId = state.selectedCropId,
                     startDateMillis = state.startDateMillis,
-                    endDateMillis = state.endDateMillis
+                    endDateMillis = state.endDateMillis,
+                    managementType = state.selectedManagementType
                 )
 
                 val computedReport = FinancialReportEngine.generateReport(
@@ -220,6 +222,20 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                 }
             }
             .launchIn(viewModelScope)
+    }
+
+    fun onSelectManagementType(managementType: String) {
+        if (_uiState.value.selectedManagementType == managementType) return
+        _uiState.update {
+            it.copy(
+                selectedManagementType = managementType,
+                selectedFarmId = null,
+                selectedPlotId = null,
+                selectedCropId = null,
+                plots = emptyList()
+            )
+        }
+        recalculateReport()
     }
 
     fun onSelectFarm(farmId: String?) {

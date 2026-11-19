@@ -103,4 +103,90 @@ class FinancialChartDataEngineTest {
         assertEquals(4, responsibility.size)
         assertEquals(listOf(3_000L, 3_500L, 2_000L, 1_500L), responsibility.map { it.amountPaise })
     }
+
+    @Test
+    fun costCategoriesMapAll16GridCategoriesAndGroupCustomByName() {
+        val gridExpenses = ExpenseCategory.gridCategories
+            .filter { it != ExpenseCategory.CUSTOM }
+            .mapIndexed { idx, cat ->
+                Expense(
+                    id = "exp_$idx",
+                    category = cat.name,
+                    amountPaise = 10_000L
+                )
+            } + listOf(
+            Expense(
+                id = "exp_custom_1",
+                category = ExpenseCategory.CUSTOM.name,
+                customCategoryName = "Tadpatri",
+                amountPaise = 25_000L
+            ),
+            Expense(
+                id = "exp_custom_2",
+                category = ExpenseCategory.CUSTOM.name,
+                customCategoryName = "Tadpatri",
+                amountPaise = 15_000L
+            ),
+            Expense(
+                id = "exp_custom_3",
+                category = ExpenseCategory.CUSTOM.name,
+                customCategoryName = "Bags for Storage",
+                amountPaise = 8_000L
+            )
+        )
+
+        val chart = FinancialChartDataEngine.costCategories(
+            expenses = gridExpenses,
+            attendances = emptyList(),
+            standaloneIrrigationCostPaise = 0L
+        )
+
+        // 15 standard grid categories + 2 distinct custom category names = 17 breakdown buckets
+        assertEquals(17, chart.size)
+        assertEquals(198_000L, chart.sumOf { it.amountPaise })
+        val tadpatriPoint = chart.single { it.label == "Tadpatri" }
+        assertEquals(40_000L, tadpatriPoint.amountPaise)
+        val bagsPoint = chart.single { it.label == "Bags for Storage" }
+        assertEquals(8_000L, bagsPoint.amountPaise)
+        assertTrue(chart.any { it.category == ExpenseCategory.PLOUGH.name })
+        assertTrue(chart.any { it.category == ExpenseCategory.TRACTOR_PALLI.name })
+        assertTrue(chart.any { it.category == ExpenseCategory.ELECTRICITY.name })
+    }
+
+    @Test
+    fun formatSessionDropdownLabelNeverProducesInvalidDate() {
+        val brokenSession = com.example.data.model.farm.FarmSession(
+            id = "sess_1",
+            season = "KHARIF",
+            sessionName = "Kharif (Invalid Date)",
+            sowingDateMillis = 0L
+        )
+        val crops = listOf(
+            com.example.data.model.farm.SessionCrop(
+                id = "c1",
+                sessionId = "sess_1",
+                cropName = "Soybean"
+            ),
+            com.example.data.model.farm.SessionCrop(
+                id = "c2",
+                sessionId = "sess_1",
+                cropName = "Tur"
+            )
+        )
+
+        val label = com.example.ui.expense.formatSessionDropdownLabel(brokenSession, crops, isMarathi = false)
+        assertTrue(!label.contains("Invalid Date", ignoreCase = true))
+        assertTrue(label.contains("Kharif"))
+        assertTrue(label.contains("Soybean + Tur"))
+
+        val emptyDateSession = com.example.data.model.farm.FarmSession(
+            id = "sess_2",
+            season = "RABI",
+            sessionName = "",
+            sowingDateMillis = 0L
+        )
+        val rabiLabel = com.example.ui.expense.formatSessionDropdownLabel(emptyDateSession, emptyList(), isMarathi = false)
+        assertTrue(!rabiLabel.contains("Invalid Date", ignoreCase = true))
+        assertTrue(rabiLabel.startsWith("Rabi "))
+    }
 }

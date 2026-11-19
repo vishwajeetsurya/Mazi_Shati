@@ -107,6 +107,15 @@ fun ActivityTemplatesScreen(
                     }
                 }
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error) }
+                if (state.statusMessage != null) {
+                    item {
+                        Text(
+                            state.statusMessage,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 if (state.templates.isEmpty()) {
                     item {
                         EmptyStateCard(
@@ -211,8 +220,8 @@ fun ActivityTemplatesScreen(
                         }
                     }
                     selectedCrop?.let { crop ->
-                        Text("${if (isMarathi) "पेरणी" else "Sown"}: ${formatDate(crop.sowingDateMillis)}")
-                        if (window != null) Text("${if (isMarathi) "कृतीची वेळ" else "Activity window"}: ${formatDate(window.startMillis)} – ${formatDate(window.endMillis)}\n${if (isMarathi) "सूचना" else "Notification"}: ${formatDate(window.notifyAtMillis)}")
+                        Text("${if (isMarathi) "पेरणी" else "Sown"}: ${formatDate(crop.sowingDateMillis, isMarathi)}")
+                        if (window != null) Text("${if (isMarathi) "कृतीची वेळ" else "Activity window"}: ${formatDate(window.startMillis, isMarathi)} – ${formatDate(window.endMillis, isMarathi)}\n${if (isMarathi) "सूचना" else "Notification"}: ${formatDate(window.notifyAtMillis, isMarathi)}")
                     }
                     if (candidates.isEmpty()) Text(if (isMarathi) "सक्रिय पीक नोंदी उपलब्ध नाहीत." else "No crop records are available.")
                 }
@@ -243,4 +252,7 @@ fun ActivityTemplatesScreen(
     }
 }
 
-private fun formatDate(millis: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(millis))
+private fun formatDate(millis: Long, isMarathi: Boolean = false): String {
+    val locale = if (isMarathi) java.util.Locale("mr") else java.util.Locale.ENGLISH
+    return DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(millis))
+}

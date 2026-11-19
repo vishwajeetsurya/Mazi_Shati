@@ -111,7 +111,9 @@ object BataiSettlementEngine {
         ownerPaidPartnerExpensePaise: Long,
         partnerPaidOwnerExpensePaise: Long,
         ownerCollectedPartnerRevenuePaise: Long,
-        partnerCollectedOwnerRevenuePaise: Long
+        partnerCollectedOwnerRevenuePaise: Long,
+        unpaidPartnerFamilyLabourCreditPaise: Long = 0L
     ): Long = ownerPaidPartnerExpensePaise + partnerCollectedOwnerRevenuePaise -
-        partnerPaidOwnerExpensePaise - ownerCollectedPartnerRevenuePaise
+        partnerPaidOwnerExpensePaise - ownerCollectedPartnerRevenuePaise -
+        unpaidPartnerFamilyLabourCreditPaise
 }

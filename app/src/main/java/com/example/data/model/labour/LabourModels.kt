@@ -101,9 +101,13 @@ data class LabourAttendance(
     val workQuantity: Double = 1.0,
     val appliedWageRatePaise: Long = 0L, // Rate applied at time of attendance
     val earnedAmountPaise: Long = 0L, // Calculated earned amount = (quantity * multiplier * rate)
-    val payerType: String = "OWNER", // "OWNER", "BATAIDAR", "UNPAID_FAMILY"
+    val payerType: String = "OWNER", // "OWNER", "BATAIDAR", "UNPAID_FAMILY", "PARTNER_FAMILY"
     @get:PropertyName("isFamilyLabour") @field:PropertyName("isFamilyLabour") val isFamilyLabour: Boolean = false,
     @get:PropertyName("isPartnerFamilyLabour") @field:PropertyName("isPartnerFamilyLabour") val isPartnerFamilyLabour: Boolean = false,
+    @get:PropertyName("isBataiFamilyMember") @field:PropertyName("isBataiFamilyMember") val isBataiFamilyMember: Boolean = false,
+    val bataiPartnerId: String? = null,
+    val bataiPartnerName: String? = null,
+    val bataiAgreementId: String? = null,
     @get:PropertyName("isUnpaidFamilyLabour") @field:PropertyName("isUnpaidFamilyLabour") val isUnpaidFamilyLabour: Boolean = false,
     val notes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,

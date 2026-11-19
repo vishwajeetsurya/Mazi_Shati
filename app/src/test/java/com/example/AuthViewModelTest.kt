@@ -77,8 +77,8 @@ class AuthViewModelTest {
         // Test Realistic Agricultural Expense Category options and labels
         val fertilizerCategory = com.example.data.model.expense.ExpenseCategory.FERTILIZER
         assertEquals("FERTILIZER", fertilizerCategory.code)
-        assertEquals("Fertilizer (Chemical / Organic)", fertilizerCategory.labelEn)
-        assertEquals("रासायनिक व सेंद्रिय खते", fertilizerCategory.labelMr)
+        assertEquals("Fertilizer", fertilizerCategory.labelEn)
+        assertEquals("खते", fertilizerCategory.labelMr)
 
         val machineryCategory = com.example.data.model.expense.ExpenseCategory.MACHINERY
         assertEquals("Machinery Rental / Implements", machineryCategory.labelEn)
@@ -90,7 +90,10 @@ class AuthViewModelTest {
         val insecticideCategory = com.example.data.model.expense.ExpenseCategory.INSECTICIDE
         assertEquals("कीटकनाशक", insecticideCategory.labelMr)
 
-        // Ensure all 16 categories are present
-        assertEquals(16, com.example.data.model.expense.ExpenseCategory.values().size)
+        // Ensure all 16 activity grid categories are present in exact order
+        val gridCategories = com.example.data.model.expense.ExpenseCategory.gridCategories
+        assertEquals(16, gridCategories.size)
+        assertEquals("PLOUGH", gridCategories.first().code)
+        assertEquals("CUSTOM", gridCategories.last().code)
     }
 }
