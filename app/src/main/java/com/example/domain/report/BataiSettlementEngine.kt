@@ -112,8 +112,31 @@ object BataiSettlementEngine {
         partnerPaidOwnerExpensePaise: Long,
         ownerCollectedPartnerRevenuePaise: Long,
         partnerCollectedOwnerRevenuePaise: Long,
-        unpaidPartnerFamilyLabourCreditPaise: Long = 0L
-    ): Long = ownerPaidPartnerExpensePaise + partnerCollectedOwnerRevenuePaise -
+        unpaidPartnerFamilyLabourCreditPaise: Long = 0L,
+        ownerAdvancesToPartnerPaise: Long = 0L
+    ): Long = ownerPaidPartnerExpensePaise + partnerCollectedOwnerRevenuePaise + ownerAdvancesToPartnerPaise -
         partnerPaidOwnerExpensePaise - ownerCollectedPartnerRevenuePaise -
         unpaidPartnerFamilyLabourCreditPaise
+
+    /**
+     * Section B — Final Cash Settlement After Stock Sales (from Partner's perspective):
+     *   Bataidar Gross Crop Share
+     *   - Bataidar Expenses Paid by Owner on His Behalf
+     *   + Owner Expenses Paid by Bataidar on His Behalf
+     *   + Unpaid Bataidar Family Labour Wages (Batai + Owned Farm)
+     *   - Cash Advances Given by Owner
+     *
+     * Positive means Owner pays Bataidar; negative means Bataidar owes Owner.
+     */
+    fun computeStockSaleSettlementPayableToPartnerPaise(
+        partnerGrossCropSharePaise: Long,
+        ownerPaidOnBehalfOfPartnerPaise: Long,
+        partnerPaidOnBehalfOfOwnerPaise: Long,
+        unpaidPartnerFamilyLabourPaise: Long,
+        ownerAdvancesToPartnerPaise: Long
+    ): Long = partnerGrossCropSharePaise -
+        ownerPaidOnBehalfOfPartnerPaise +
+        partnerPaidOnBehalfOfOwnerPaise +
+        unpaidPartnerFamilyLabourPaise -
+        ownerAdvancesToPartnerPaise
 }

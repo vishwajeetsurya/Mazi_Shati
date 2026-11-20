@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.R
 import com.example.data.model.batai.AgreementStatus
 import com.example.data.model.batai.AssignmentScope
+import com.example.data.model.batai.BataiAdvance
 import com.example.data.model.batai.BataiAgreement
 import com.example.data.model.batai.Partner
 import com.example.data.model.batai.PartnerAssignment
@@ -67,7 +68,7 @@ class FirestoreBataiRepository(
                     val partners = snapshot.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                         else doc.toObject(Partner::class.java)?.copy(id = doc.id)
-                    }.sortedBy { it.name.lowercase() }
+                    }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
                     trySend(partners)
                 }
             }
@@ -201,7 +202,7 @@ class FirestoreBataiRepository(
                 val list = snapshot.documents.mapNotNull { doc ->
                     if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                     else doc.toObject(PartnerAssignment::class.java)?.copy(id = doc.id)
-                }.filter { farmId.isNullOrBlank() || it.farmId == farmId }
+                }.distinctBy { it.id }.filter { farmId.isNullOrBlank() || it.farmId == farmId }
                 trySend(list)
             }
         }
@@ -229,7 +230,7 @@ class FirestoreBataiRepository(
                 val list = snapshot.documents.mapNotNull { doc ->
                     if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                     else doc.toObject(BataiAgreement::class.java)?.copy(id = doc.id)
-                }.filter { farmId.isNullOrBlank() || it.farmId == farmId }
+                }.distinctBy { it.id }.filter { farmId.isNullOrBlank() || it.farmId == farmId }
                 trySend(list)
             }
         }
@@ -379,18 +380,73 @@ class FirestoreBataiRepository(
         }
     }
 
+    /**
+     * Automatically synchronizes Farm.managementType based on active Batai agreements for that farm:
+     * - If at least one non-archived ACTIVE agreement exists -> PARTNER_MANAGED
+     * - Otherwise -> reverts cleanly to OWNER_MANAGED
+     */
+    suspend fun syncFarmManagementType(ownerId: String, farmId: String) {
+        if (ownerId.isBlank() || farmId.isBlank()) return
+        try {
+            val snap = withTimeoutOrNull(2500L) {
+                firestore.collection("users")
+                    .document(ownerId)
+                    .collection("agreements")
+                    .get()
+                    .await()
+            } ?: return
+
+            val hasActiveAgreement = snap.documents.any { doc ->
+                val archived = doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true
+                val docFarmId = doc.getString("farmId")
+                val status = doc.getString("status")
+                !archived && docFarmId == farmId && status == AgreementStatus.ACTIVE.name
+            }
+
+            val targetType = if (hasActiveAgreement) {
+                FarmManagementType.PARTNER_MANAGED.name
+            } else {
+                FarmManagementType.OWNER_MANAGED.name
+            }
+
+            val farmRef = firestore.collection("users")
+                .document(ownerId)
+                .collection("farms")
+                .document(farmId)
+
+            withTimeoutOrNull(2500L) {
+                farmRef.set(
+                    mapOf("managementType" to targetType, "updatedAt" to FieldValue.serverTimestamp()),
+                    SetOptions.merge()
+                ).await()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to sync managementType for farm $farmId: ${e.message}")
+        }
+    }
+
     suspend fun updateAssignmentWithAgreement(
         ownerId: String,
         assignmentId: String,
         agreementId: String,
         assignment: PartnerAssignment,
-        agreement: BataiAgreement
+        agreement: BataiAgreement,
+        previousFarmId: String? = null
     ) {
         require(ownerId.isNotBlank() && agreementId.isNotBlank()) { "Valid IDs required" }
         val validationErr = agreement.validate()
         if (validationErr != null) {
             throw IllegalArgumentException(validationErr)
         }
+
+        val scopeEnum = AssignmentScope.fromString(assignment.scope)
+        validateAssignmentIntegrity(
+            ownerId = ownerId,
+            farmId = assignment.farmId,
+            scope = scopeEnum,
+            selectedPlotIds = assignment.selectedPlotIds,
+            excludeAssignmentId = assignmentId.ifBlank { null }
+        )
 
         val batch = firestore.batch()
         val effectiveAssignmentId = if (assignmentId.isNotBlank()) {
@@ -442,6 +498,10 @@ class FirestoreBataiRepository(
 
         try {
             withTimeoutOrNull(2500L) { batch.commit().await() }
+            if (!previousFarmId.isNullOrBlank() && previousFarmId != assignment.farmId) {
+                syncFarmManagementType(ownerId, previousFarmId)
+            }
+            syncFarmManagementType(ownerId, assignment.farmId)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "users/$ownerId/agreements/$agreementId")
             throw e
@@ -453,7 +513,8 @@ class FirestoreBataiRepository(
         agreementId: String,
         assignmentId: String,
         newStatus: AgreementStatus,
-        endDateMillis: Long? = null
+        endDateMillis: Long? = null,
+        farmId: String? = null
     ) {
         require(ownerId.isNotBlank() && agreementId.isNotBlank()) { "Valid IDs required" }
 
@@ -462,6 +523,10 @@ class FirestoreBataiRepository(
             .document(ownerId)
             .collection("agreements")
             .document(agreementId)
+
+        val resolvedFarmId = farmId?.takeIf { it.isNotBlank() } ?: runCatching {
+            withTimeoutOrNull(1800L) { agreementRef.get().await().getString("farmId") }
+        }.getOrNull()
 
         val agreementUpdates = mutableMapOf<String, Any>(
             "status" to newStatus.name,
@@ -490,6 +555,9 @@ class FirestoreBataiRepository(
 
         try {
             withTimeoutOrNull(2500L) { batch.commit().await() }
+            if (!resolvedFarmId.isNullOrBlank()) {
+                syncFarmManagementType(ownerId, resolvedFarmId)
+            }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "users/$ownerId/agreements/$agreementId")
             throw e
@@ -505,16 +573,21 @@ class FirestoreBataiRepository(
         try {
             val task = agreementRef.set(agreement.copy(ownerId = ownerId, updatedAt = null))
             withTimeoutOrNull(2500L) { task.await() }
+            syncFarmManagementType(ownerId, agreement.farmId)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "users/$ownerId/agreements/${agreement.id}")
             throw e
         }
     }
 
-    suspend fun deleteAgreement(ownerId: String, agreementId: String, assignmentId: String = "") {
+    suspend fun deleteAgreement(ownerId: String, agreementId: String, assignmentId: String = "", farmId: String? = null) {
         require(ownerId.isNotBlank() && agreementId.isNotBlank()) { "Valid IDs required" }
-        val batch = firestore.batch()
         val agreementRef = firestore.collection("users").document(ownerId).collection("agreements").document(agreementId)
+        val resolvedFarmId = farmId?.takeIf { it.isNotBlank() } ?: runCatching {
+            withTimeoutOrNull(1800L) { agreementRef.get().await().getString("farmId") }
+        }.getOrNull()
+
+        val batch = firestore.batch()
         batch.update(agreementRef, mapOf("isArchived" to true, "status" to AgreementStatus.CANCELLED.name, "updatedAt" to FieldValue.serverTimestamp()))
         if (assignmentId.isNotBlank()) {
             val assignmentRef = firestore.collection("users").document(ownerId).collection("assignments").document(assignmentId)
@@ -523,8 +596,122 @@ class FirestoreBataiRepository(
         try {
             val task = batch.commit()
             withTimeoutOrNull(2500L) { task.await() }
+            if (!resolvedFarmId.isNullOrBlank()) {
+                syncFarmManagementType(ownerId, resolvedFarmId)
+            }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, "users/$ownerId/agreements/$agreementId")
+            throw e
+        }
+    }
+
+    // -------------------------------------------------------------
+    // OWNER CASH ADVANCES TO BATAIDAR (users/{ownerId}/bataiAdvances)
+    // -------------------------------------------------------------
+
+    fun observeAdvances(ownerId: String): Flow<List<BataiAdvance>> = callbackFlow {
+        if (!isAuthenticatedForUser(ownerId)) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val path = "users/$ownerId/bataiAdvances"
+        val registration = firestore.collection("users")
+            .document(ownerId)
+            .collection("bataiAdvances")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    handleFirestoreError(error, OperationType.LIST, path)
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val list = snapshot.documents.mapNotNull { doc ->
+                        val voided = doc.getBoolean("isVoided") == true || doc.getBoolean("voided") == true
+                        if (voided) null
+                        else doc.toObject(BataiAdvance::class.java)?.copy(id = doc.id)
+                    }.distinctBy { it.id }.sortedByDescending { it.advanceDateMillis }
+                    trySend(list)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun createAdvance(ownerId: String, advance: BataiAdvance): String {
+        require(ownerId.isNotBlank()) { "Owner ID is required" }
+        require(advance.partnerId.isNotBlank()) { "Bataidar partner is required" }
+        require(advance.amountPaise > 0L) { "Advance amount must be greater than zero" }
+
+        val ref = firestore.collection("users")
+            .document(ownerId)
+            .collection("bataiAdvances")
+            .document()
+
+        val payload = hashMapOf(
+            "id" to ref.id,
+            "ownerId" to ownerId,
+            "agreementId" to advance.agreementId,
+            "partnerId" to advance.partnerId,
+            "partnerName" to advance.partnerName.trim(),
+            "farmId" to advance.farmId,
+            "farmName" to advance.farmName.trim(),
+            "amountPaise" to advance.amountPaise,
+            "advanceDateMillis" to advance.advanceDateMillis,
+            "note" to advance.note.trim(),
+            "isVoided" to false,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        try {
+            withTimeoutOrNull(2500L) { ref.set(payload).await() }
+            return ref.id
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "users/$ownerId/bataiAdvances/${ref.id}")
+            throw e
+        }
+    }
+
+    suspend fun updateAdvance(ownerId: String, advance: BataiAdvance) {
+        require(ownerId.isNotBlank() && advance.id.isNotBlank()) { "Valid advance ID required" }
+        require(advance.amountPaise > 0L) { "Advance amount must be greater than zero" }
+
+        val ref = firestore.collection("users")
+            .document(ownerId)
+            .collection("bataiAdvances")
+            .document(advance.id)
+
+        val updates = hashMapOf<String, Any>(
+            "ownerId" to ownerId,
+            "agreementId" to advance.agreementId,
+            "partnerId" to advance.partnerId,
+            "partnerName" to advance.partnerName.trim(),
+            "farmId" to advance.farmId,
+            "farmName" to advance.farmName.trim(),
+            "amountPaise" to advance.amountPaise,
+            "advanceDateMillis" to advance.advanceDateMillis,
+            "note" to advance.note.trim(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        try {
+            withTimeoutOrNull(2500L) { ref.update(updates).await() }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$ownerId/bataiAdvances/${advance.id}")
+            throw e
+        }
+    }
+
+    suspend fun deleteAdvance(ownerId: String, advanceId: String) {
+        require(ownerId.isNotBlank() && advanceId.isNotBlank()) { "Valid advance ID required" }
+        val ref = firestore.collection("users")
+            .document(ownerId)
+            .collection("bataiAdvances")
+            .document(advanceId)
+        try {
+            withTimeoutOrNull(2500L) {
+                ref.update("isVoided", true, "updatedAt", FieldValue.serverTimestamp()).await()
+            }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$ownerId/bataiAdvances/$advanceId")
             throw e
         }
     }

@@ -8,16 +8,19 @@ import com.google.firebase.firestore.ServerTimestamp
 
 enum class AreaUnit(val code: String, val labelEn: String, val labelMr: String) {
     ACRES("ACRES", "Acres", "एकर"),
-    HECTARES("HECTARES", "Hectares", "हेक्टर");
+    HECTARES("HECTARES", "Hectares", "हेक्टर"),
+    GUNTHA("GUNTHA", "Guntha", "गुंठा");
 
     fun toAcres(value: Double): Double = when (this) {
         ACRES -> value
         HECTARES -> value * 2.47105
+        GUNTHA -> value / 40.0
     }
 
     fun fromAcres(acres: Double): Double = when (this) {
         ACRES -> acres
         HECTARES -> acres / 2.47105
+        GUNTHA -> acres * 40.0
     }
 
     companion object {

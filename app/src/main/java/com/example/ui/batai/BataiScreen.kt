@@ -76,8 +76,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.rememberDatePickerState
 import com.example.data.model.batai.AgreementStatus
 import com.example.data.model.batai.AssignmentScope
+import com.example.data.model.batai.BataiAdvance
 import com.example.data.model.batai.BataiAgreement
 import com.example.data.model.batai.CustomWorkRule
 import com.example.data.model.batai.ExpenseResponsibilityRule
@@ -154,13 +164,24 @@ fun BataiScreen(
             )
         },
         floatingActionButton = {
-            if (state.currentTab == BataiTab.PARTNERS) {
-                KrushiFloatingActionButton(
-                    onClick = { viewModel.openCreatePartnerDialog() },
-                    contentDescription = "Add Partner",
-                    text = if (isMarathi) "नवीन बटाईदार" else "Add Partner",
-                    modifier = Modifier.testTag("fab_add_partner")
-                )
+            when (state.currentTab) {
+                BataiTab.PARTNERS -> {
+                    KrushiFloatingActionButton(
+                        onClick = { viewModel.openCreatePartnerDialog() },
+                        contentDescription = "Add Partner",
+                        text = if (isMarathi) "नवीन बटाईदार" else "Add Partner",
+                        modifier = Modifier.testTag("fab_add_partner")
+                    )
+                }
+                BataiTab.ADVANCES -> {
+                    KrushiFloatingActionButton(
+                        onClick = { viewModel.openAddAdvanceDialog() },
+                        contentDescription = "Record Cash Advance",
+                        text = if (isMarathi) "रोख आगाऊ नोंद" else "Give Advance",
+                        modifier = Modifier.testTag("fab_add_advance")
+                    )
+                }
+                else -> {}
             }
         }
     ) { innerPadding ->
@@ -170,8 +191,14 @@ fun BataiScreen(
                 .padding(innerPadding)
         ) {
             if (state.currentTab != BataiTab.CREATE_AGREEMENT) {
+                val tabIndex = when (state.currentTab) {
+                    BataiTab.AGREEMENTS -> 0
+                    BataiTab.PARTNERS -> 1
+                    BataiTab.ADVANCES -> 2
+                    BataiTab.CREATE_AGREEMENT -> 0
+                }
                 SecondaryTabRow(
-                    selectedTabIndex = if (state.currentTab == BataiTab.AGREEMENTS) 0 else 1,
+                    selectedTabIndex = tabIndex,
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
                     Tab(
@@ -180,7 +207,9 @@ fun BataiScreen(
                         text = {
                             Text(
                                 text = if (isMarathi) "करार (${state.agreements.size})" else "Agreements (${state.agreements.size})",
-                                fontWeight = if (state.currentTab == BataiTab.AGREEMENTS) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (state.currentTab == BataiTab.AGREEMENTS) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         modifier = Modifier.testTag("tab_agreements")
@@ -191,10 +220,25 @@ fun BataiScreen(
                         text = {
                             Text(
                                 text = if (isMarathi) "बटाईदार (${state.partners.size})" else "Partners (${state.partners.size})",
-                                fontWeight = if (state.currentTab == BataiTab.PARTNERS) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (state.currentTab == BataiTab.PARTNERS) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         modifier = Modifier.testTag("tab_partners")
+                    )
+                    Tab(
+                        selected = state.currentTab == BataiTab.ADVANCES,
+                        onClick = { viewModel.selectTab(BataiTab.ADVANCES) },
+                        text = {
+                            Text(
+                                text = if (isMarathi) "आगाऊ (${state.advances.size})" else "Advances (${state.advances.size})",
+                                fontWeight = if (state.currentTab == BataiTab.ADVANCES) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.testTag("tab_advances")
                     )
                 }
             }
@@ -221,6 +265,12 @@ fun BataiScreen(
                     }
                     BataiTab.PARTNERS -> {
                         PartnersListView(
+                            state = state,
+                            viewModel = viewModel
+                        )
+                    }
+                    BataiTab.ADVANCES -> {
+                        BataiAdvancesListView(
                             state = state,
                             viewModel = viewModel
                         )
@@ -269,6 +319,23 @@ fun BataiScreen(
             onNotesChange = { viewModel.onPartnerNotesChange(it) },
             onDismiss = { viewModel.closePartnerDialog() },
             onSave = { viewModel.savePartner() }
+        )
+    }
+
+    if (state.advanceDialog.isOpen) {
+        AdvanceFormDialog(
+            dialogState = state.advanceDialog,
+            agreements = state.agreements,
+            partners = state.partners,
+            farms = state.farms,
+            isMarathi = isMarathi,
+            onAgreementChange = { viewModel.onAdvanceAgreementChange(it) },
+            onPartnerChange = { viewModel.onAdvancePartnerChange(it) },
+            onAmountChange = { viewModel.onAdvanceAmountChange(it) },
+            onDateChange = { viewModel.onAdvanceDateChange(it) },
+            onNoteChange = { viewModel.onAdvanceNoteChange(it) },
+            onDismiss = { viewModel.closeAdvanceDialog() },
+            onSave = { viewModel.saveAdvance() }
         )
     }
 
@@ -1880,6 +1947,7 @@ fun ConfirmActionDialog(
         is ConfirmAction.EndAgreement -> if (isMarathi) "करार समाप्त करायचा का?" else "End Batai Agreement?"
         is ConfirmAction.CancelAgreement -> if (isMarathi) "करार रद्द करायचा का?" else "Cancel Batai Agreement?"
         is ConfirmAction.ArchivePartner -> if (isMarathi) "बटाईदार हटवायचा का?" else "Archive Partner?"
+        is ConfirmAction.DeleteAdvance -> if (isMarathi) "आगाऊ नोंद हटवायची का?" else "Remove Cash Advance?"
     }
 
     val message = when (action) {
@@ -1895,6 +1963,10 @@ fun ConfirmActionDialog(
             "या बटाईदाराची नोंद अभिलेखात जमा केली जाईल."
         else
             "This partner will be archived safely."
+        is ConfirmAction.DeleteAdvance -> if (isMarathi)
+            "₹${action.advance.amountRupees} ची रोख आगाऊ नोंद रद्द केली जाईल व अंतिम हिशोबातून वगळली जाईल."
+        else
+            "The cash advance of ₹${action.advance.amountRupees} to ${action.advance.partnerName} will be voided and excluded from settlement."
     }
 
     ConfirmationDialog(
@@ -1902,10 +1974,425 @@ fun ConfirmActionDialog(
         message = message,
         confirmText = if (isMarathi) "होय, पुष्टी करा" else "Yes, Confirm",
         dismissText = if (isMarathi) "नाही" else "Cancel",
-        isDestructive = action is ConfirmAction.CancelAgreement,
+        isDestructive = action is ConfirmAction.CancelAgreement || action is ConfirmAction.DeleteAdvance,
         onConfirm = onConfirm,
         onDismiss = onDismiss
     )
+}
+
+// ============================================================================
+// ADVANCES GIVEN BY OWNER TO BATAIDAR
+// ============================================================================
+
+@Composable
+fun BataiAdvancesListView(
+    state: BataiUiState,
+    viewModel: BataiViewModel
+) {
+    val isMarathi = state.language == AppLanguage.MARATHI
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val totalAdvancesPaise = remember(state.advances) { state.advances.sumOf { it.amountPaise } }
+
+    if (state.advances.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            EmptyStateCard(
+                title = if (isMarathi) "अद्याप रोख आगाऊ नोंदी नाहीत" else "No Cash Advances Recorded",
+                message = if (isMarathi) {
+                    "मालकाने बटाईदाराला दिलेली उचल / रोख आगाऊ रक्कम येथे नोंदवा. पीक विक्रीनंतरच्या अंतिम हिशोबातून ती आपोआप वजा होईल."
+                } else {
+                    "Record cash advances given by the Owner to a Bataidar partner. They are automatically deducted in Final Cash Settlement after harvest sales."
+                },
+                icon = Icons.Default.AccountBalanceWallet,
+                actionLabel = if (isMarathi) "पहिली रोख आगाऊ नोंद करा" else "Record Cash Advance",
+                actionTestTag = "btn_empty_record_advance",
+                onAction = { viewModel.openAddAdvanceDialog() },
+                modifier = Modifier.widthIn(max = 520.dp)
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF0B2E26),
+                    border = BorderStroke(1.dp, Color(0xFF00E699).copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isMarathi) "मालकाने दिलेली एकूण उचल / आगाऊ" else "Total Advances Given by Owner",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF94C5B6)
+                            )
+                            Text(
+                                text = "₹${String.format(Locale.US, "%,.0f", totalAdvancesPaise / 100.0)}",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF00E699)
+                            )
+                            Text(
+                                text = if (isMarathi) "${state.advances.size} नोंदी • पीक विक्री हिशोबात वजा" else "${state.advances.size} entries • Deducted in harvest settlement",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFE6FFF7)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color(0xFF00E699),
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+            }
+
+            items(state.advances, key = { it.id }) { advance ->
+                val farmName = advance.farmName.ifBlank {
+                    state.farms.firstOrNull { it.id == advance.farmId }?.farmName.orEmpty()
+                }
+                StandardTonalCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .testTag("advance_card_${advance.id}")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                ProfileAvatar(name = advance.partnerName.ifBlank { "B" }, size = 40.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = advance.partnerName.ifBlank { "Bataidar" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(dateFormat.format(Date(advance.advanceDateMillis)))
+                                            if (farmName.isNotBlank()) append(" • $farmName")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "₹${String.format(Locale.US, "%,.0f", advance.amountRupees)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (advance.note.isNotBlank()) {
+                            Text(
+                                text = advance.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { viewModel.openEditAdvanceDialog(advance) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Advance",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.promptDeleteAdvance(advance) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete Advance",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdvanceFormDialog(
+    dialogState: AdvanceDialogState,
+    agreements: List<BataiAgreement>,
+    partners: List<Partner>,
+    farms: List<Farm>,
+    isMarathi: Boolean,
+    onAgreementChange: (String) -> Unit,
+    onPartnerChange: (String) -> Unit,
+    onAmountChange: (String) -> Unit,
+    onDateChange: (Long) -> Unit,
+    onNoteChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit
+) {
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var agreementExpanded by remember { mutableStateOf(false) }
+    var partnerExpanded by remember { mutableStateOf(false) }
+
+    val selectedAgreement = agreements.firstOrNull { it.id == dialogState.agreementId }
+    val selectedPartner = partners.firstOrNull { it.id == dialogState.partnerId }
+    val darkSurface = Color(0xFF041E19)
+    val cardSurface = Color(0xFF0B2E26)
+    val emerald = Color(0xFF00E699)
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = emerald,
+        unfocusedBorderColor = Color(0xFF1F5A4C),
+        focusedLabelColor = emerald,
+        unfocusedLabelColor = Color(0xFF94C5B6),
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedContainerColor = cardSurface,
+        unfocusedContainerColor = cardSurface,
+        cursorColor = emerald
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = darkSurface,
+            border = BorderStroke(1.dp, emerald.copy(alpha = 0.4f)),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 520.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = if (dialogState.advanceId == null) {
+                        if (isMarathi) "मालकाने दिलेली रोख आगाऊ नोंद" else "Record Cash Advance to Bataidar"
+                    } else {
+                        if (isMarathi) "रोख आगाऊ नोंद बदला" else "Edit Cash Advance"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+
+                if (agreements.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = agreementExpanded,
+                        onExpandedChange = { agreementExpanded = !agreementExpanded }
+                    ) {
+                        val agLabel = selectedAgreement?.let { ag ->
+                            val farmLabel = farms.firstOrNull { it.id == ag.farmId }?.farmName ?: "Farm"
+                            "${ag.partnerName} — $farmLabel"
+                        } ?: (if (isMarathi) "बटाई करार निवडा" else "Select Batai Agreement")
+                        OutlinedTextField(
+                            value = agLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(if (isMarathi) "बटाई करार" else "Batai Agreement") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = agreementExpanded) },
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = agreementExpanded,
+                            onDismissRequest = { agreementExpanded = false }
+                        ) {
+                            agreements.forEach { ag ->
+                                val farmLabel = farms.firstOrNull { it.id == ag.farmId }?.farmName ?: "Farm"
+                                DropdownMenuItem(
+                                    text = { Text("${ag.partnerName} — $farmLabel (${ag.statusEnum.labelEn})") },
+                                    onClick = {
+                                        onAgreementChange(ag.id)
+                                        agreementExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (partners.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = partnerExpanded,
+                        onExpandedChange = { partnerExpanded = !partnerExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedPartner?.name ?: selectedAgreement?.partnerName.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(if (isMarathi) "बटाईदार भागीदार *" else "Bataidar Partner *") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = partnerExpanded) },
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = partnerExpanded,
+                            onDismissRequest = { partnerExpanded = false }
+                        ) {
+                            partners.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text(p.name) },
+                                    onClick = {
+                                        onPartnerChange(p.id)
+                                        partnerExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = dialogState.amountRupees,
+                    onValueChange = onAmountChange,
+                    label = { Text(if (isMarathi) "आगाऊ रक्कम (₹) *" else "Advance Amount (₹) *") },
+                    placeholder = { Text("e.g. 5000") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_advance_amount")
+                )
+
+                OutlinedTextField(
+                    value = dateFormat.format(Date(dialogState.advanceDateMillis)),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text(if (isMarathi) "दिलेली तारीख" else "Advance Date") },
+                    trailingIcon = {
+                        IconButton(onClick = { showDatePicker = true }) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = "Pick Date", tint = emerald)
+                        }
+                    },
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDatePicker = true }
+                )
+
+                OutlinedTextField(
+                    value = dialogState.note,
+                    onValueChange = onNoteChange,
+                    label = { Text(if (isMarathi) "कारण / टीप (ऐच्छिक)" else "Note / Reason (Optional)") },
+                    placeholder = { Text(if (isMarathi) "उदा. सणासाठी उचल, घरखर्च" else "e.g. Festival advance, mid-season cash") },
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_advance_note")
+                )
+
+                dialogState.error?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF8A80)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(if (isMarathi) "रद्द करा" else "Cancel", color = Color(0xFF94C5B6))
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onSave,
+                        enabled = !dialogState.isSaving,
+                        colors = ButtonDefaults.buttonColors(containerColor = emerald, contentColor = darkSurface),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("btn_save_advance")
+                    ) {
+                        Text(
+                            text = if (isMarathi) "जतन करा" else "Save Advance",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dialogState.advanceDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let { onDateChange(it) }
+                    showDatePicker = false
+                }) {
+                    Text(if (isMarathi) "निवडा" else "OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(if (isMarathi) "रद्द" else "Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
 }
 
 @Composable

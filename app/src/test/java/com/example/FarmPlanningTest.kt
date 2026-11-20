@@ -187,4 +187,68 @@ class FarmPlanningTest {
         assertNotNull(tur)
         assertEquals("Tur (Pigeonpea)", tur?.nameEn)
     }
+
+    @Test
+    fun `test guntha area unit conversions with 40 guntha per acre`() {
+        assertEquals(1.0, AreaUnit.GUNTHA.toAcres(40.0), 0.0001)
+        assertEquals(0.5, AreaUnit.GUNTHA.toAcres(20.0), 0.0001)
+        assertEquals(60.0, AreaUnit.GUNTHA.fromAcres(1.5), 0.0001)
+        assertEquals(AreaUnit.GUNTHA, AreaUnit.fromString("GUNTHA"))
+
+        val gunthaFarm = Farm(
+            id = "farm_guntha",
+            farmName = "Small Parcel",
+            totalArea = 80.0,
+            areaUnit = AreaUnit.GUNTHA.name
+        )
+        assertEquals(2.0, gunthaFarm.totalAreaInAcres, 0.0001)
+        assertEquals(FarmManagementType.OWNER_MANAGED.name, gunthaFarm.managementType)
+    }
+
+    @Test
+    fun `test independent crops and multiple intercrops across plots in create farm flow`() {
+        val plot1Plan = com.example.ui.farm.PlotCropPlanDraft(
+            targetKey = "plot_1",
+            sessionName = "Kharif 2026 - Plot 1",
+            cropMode = CropMode.SINGLE,
+            singleCrop = com.example.ui.farm.CropDraft(
+                cropId = "cotton",
+                cropName = "Cotton",
+                allocatedArea = "3.0"
+            )
+        )
+        val flowState = com.example.ui.farm.CreateFarmFlowState(
+            selectedPlotId = "plot_2",
+            sessionName = "Kharif 2026 - Plot 2",
+            cropMode = CropMode.INTERCROP,
+            intercropMain = com.example.ui.farm.CropDraft(
+                cropId = "soybean",
+                cropName = "Soybean",
+                allocatedArea = "4.0"
+            ),
+            intercropCompanion = com.example.ui.farm.CropDraft(
+                cropId = "tur_pigeonpea",
+                cropName = "Tur (Pigeonpea)",
+                allocatedArea = "0.7"
+            ),
+            extraIntercrops = listOf(
+                com.example.ui.farm.CropDraft(
+                    cropId = "maize",
+                    cropName = "Maize (Corn)",
+                    allocatedArea = "0.3"
+                )
+            ),
+            plotCropPlans = mapOf("plot_1" to plot1Plan)
+        )
+
+        val allPlans = flowState.allConfiguredPlans().associateBy { it.targetKey }
+        assertEquals(2, allPlans.size)
+        assertEquals("Cotton", allPlans["plot_1"]?.singleCrop?.cropName)
+        assertEquals(CropMode.INTERCROP, allPlans["plot_2"]?.cropMode)
+        assertEquals("Soybean", allPlans["plot_2"]?.intercropMain?.cropName)
+        assertEquals("Tur (Pigeonpea)", allPlans["plot_2"]?.intercropCompanion?.cropName)
+        assertEquals(1, allPlans["plot_2"]?.extraIntercrops?.size)
+        assertEquals("Maize (Corn)", allPlans["plot_2"]?.extraIntercrops?.first()?.cropName)
+    }
 }
+

@@ -227,6 +227,27 @@ object ReportPdfExporter {
             y += 22f
         }
 
+        // Owned Farms Category-Wise Spending Breakdown (Top active categories with ₹ and %)
+        val activeCategories = report.ownedCategoryBreakdown.filter { it.amountPaise > 0L }.take(8)
+        if (activeCategories.isNotEmpty() && y < PAGE_HEIGHT - 160f) {
+            y += 14f
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 11.5f
+            paint.color = Color.rgb(27, 94, 32)
+            canvas.drawText(if (isMarathi) "३ब. मालकी शेती वर्गवारीनुसार खर्च (%)" else "3B. OWNED FARMS CATEGORY SPENDING (%)", 30f, y, paint)
+            y += 14f
+            paint.typeface = Typeface.DEFAULT
+            paint.textSize = 9f
+            for (cat in activeCategories) {
+                if (y > PAGE_HEIGHT - 60f) break
+                paint.color = Color.rgb(45, 45, 45)
+                canvas.drawText(if (isMarathi) cat.labelMr else cat.labelEn, 40f, y + 10f, paint)
+                canvas.drawText(currencyFormat.format(cat.amountRupees), 260f, y + 10f, paint)
+                canvas.drawText("${String.format(Locale.US, "%.1f", cat.percentageOfTotal)}%", 370f, y + 10f, paint)
+                y += 16f
+            }
+        }
+
         // Footer notice
         y = PAGE_HEIGHT - 35f
         paint.typeface = Typeface.DEFAULT
@@ -317,65 +338,70 @@ object ReportPdfExporter {
             y += 30f
         } else {
             for (batai in report.bataiSummaries) {
-                // Card for each Batai partnership
+                // Card for each Batai partnership (Section A + Section B)
                 paint.color = Color.rgb(248, 249, 250)
-                canvas.drawRoundRect(30f, y, (PAGE_WIDTH - 30).toFloat(), y + 90f, 6f, 6f, paint)
+                canvas.drawRoundRect(30f, y, (PAGE_WIDTH - 30).toFloat(), y + 108f, 6f, 6f, paint)
 
                 paint.color = Color.rgb(27, 94, 32)
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.textSize = 10.5f
-                canvas.drawText("${if (isMarathi) "भागीदार:" else "Partner:"} ${batai.partnerName} (${batai.farmName}) — ${if (isMarathi) "वाटणी प्रमाण: मालक" else "Split: Owner"} ${batai.ownerProfitPercentage}% / ${if (isMarathi) "बटाईदार" else "Partner"} ${batai.partnerProfitPercentage}%", 42f, y + 18f, paint)
+                paint.textSize = 10f
+                canvas.drawText("${if (isMarathi) "भागीदार:" else "Partner:"} ${batai.partnerName} (${batai.farmName}) — ${batai.ownerProfitPercentage.toInt()}% / ${batai.partnerProfitPercentage.toInt()}%", 42f, y + 16f, paint)
 
                 paint.typeface = Typeface.DEFAULT
                 paint.color = Color.rgb(50, 50, 50)
-                paint.textSize = 9f
-                canvas.drawText("${if (isMarathi) "मालक उत्पन्न हिस्सा:" else "Owner Revenue Share:"} ${currencyFormat.format(batai.ownerRevenueShareRupees)} | ${if (isMarathi) "खर्च जबाबदारी:" else "Expense Resp:"} ${currencyFormat.format(batai.ownerExpenseResponsibilityRupees)} | ${if (isMarathi) "प्रत्यक्ष भरलेला:" else "Actual Paid:"} ${currencyFormat.format(batai.ownerActualPaidRupees)}", 42f, y + 36f, paint)
-                canvas.drawText("${if (isMarathi) "बटाईदार उत्पन्न हिस्सा:" else "Partner Revenue Share:"} ${currencyFormat.format(batai.partnerRevenueShareRupees)} | ${if (isMarathi) "खर्च जबाबदारी:" else "Expense Resp:"} ${currencyFormat.format(batai.partnerExpenseResponsibilityRupees)} | ${if (isMarathi) "प्रत्यक्ष भरलेला:" else "Actual Paid:"} ${currencyFormat.format(batai.partnerActualPaidRupees)}", 42f, y + 52f, paint)
+                paint.textSize = 8.5f
+                canvas.drawText("Sec A (Crop P&L): Share ${currencyFormat.format(batai.partnerRevenueShareRupees)} - Exp ${currencyFormat.format(batai.partnerExpenseResponsibilityRupees)} = Net ${currencyFormat.format(batai.partnerNetCropProfitRupees)} | +Family Labour ${currencyFormat.format(batai.partnerFamilyLabourIncomeRupees)} = ${currencyFormat.format(batai.partnerTotalCombinedProfitRupees)}", 42f, y + 34f, paint)
+                canvas.drawText("Sec B (Cash Settlement): Share ${currencyFormat.format(batai.partnerRevenueShareRupees)} - OwnerPaid ${currencyFormat.format(batai.ownerPaidOnBehalfOfPartnerRupees)} + PartnerPaid ${currencyFormat.format(batai.partnerPaidOnBehalfOfOwnerRupees)} + UnpaidFam ${currencyFormat.format(batai.partnerFamilyLabourOutstandingRupees)} - Adv ${currencyFormat.format(batai.ownerAdvancesToPartnerRupees)}", 42f, y + 50f, paint)
 
-                // Settlement Note Badge
+                val payToPartner = batai.finalStockSaleSettlementPayableToPartnerPaise
+                val payLabel = if (payToPartner >= 0L) "Owner Pays Bataidar" else "Bataidar Owes Owner"
+                paint.color = if (payToPartner >= 0L) Color.rgb(46, 125, 50) else Color.rgb(198, 40, 40)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText("Final Stock-Sale Payable: $payLabel ${currencyFormat.format(kotlin.math.abs(payToPartner) / 100.0)}", 42f, y + 68f, paint)
+
                 val sColor = if (batai.settlementBalancePaise >= 0) Color.rgb(46, 125, 50) else Color.rgb(198, 40, 40)
                 paint.color = sColor
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                canvas.drawText("${if (isMarathi) "अंतिम हिशोब निष्कर्ष:" else "Settlement Balance:"} ${if (isMarathi) batai.settlementNoteMr else batai.settlementNoteEn}", 42f, y + 72f, paint)
+                paint.typeface = Typeface.DEFAULT
+                canvas.drawText("${if (isMarathi) "अंतिम हिशोब:" else "Cash Ledger Balance:"} ${if (isMarathi) batai.settlementNoteMr else batai.settlementNoteEn}", 42f, y + 86f, paint)
 
-                y += 100f
+                y += 116f
             }
         }
 
-        y += 10f
-
-        // Section: Buyer Receivables Summary
-        if (report.buyerSummaries.isNotEmpty()) {
+        // Section: Worker / Labour Earnings Across All Farms
+        if (report.workerEarningsBreakdown.isNotEmpty() && y < PAGE_HEIGHT - 120f) {
+            y += 8f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = 12f
+            paint.textSize = 11.5f
             paint.color = Color.rgb(27, 94, 32)
-            canvas.drawText(if (isMarathi) "६. व्यापारी उधारी व येणे बाकी" else "6. BUYER OUTSTANDING RECEIVABLES", 30f, y, paint)
+            canvas.drawText(if (isMarathi) "६. कामगार व मजूर कमाई (सर्व शेती)" else "6. WORKER / LABOUR EARNINGS (OWNED + BATAI FARMS)", 30f, y, paint)
             y += 14f
 
-            // Table Header
             paint.color = Color.rgb(235, 240, 235)
             canvas.drawRect(30f, y, (PAGE_WIDTH - 30).toFloat(), y + 16f, paint)
             paint.color = Color.rgb(30, 30, 30)
-            paint.textSize = 8.5f
+            paint.textSize = 8f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText(if (isMarathi) "व्यापारी / बाजार समिती" else "Buyer Name / Mandi", 35f, y + 11f, paint)
-            canvas.drawText(if (isMarathi) "एकूण विक्री (₹)" else "Total Sales (₹)", 210f, y + 11f, paint)
-            canvas.drawText(if (isMarathi) "जमा रक्कम (₹)" else "Received (₹)", 340f, y + 11f, paint)
-            canvas.drawText(if (isMarathi) "बाकी येणे (₹)" else "Balance Due (₹)", 460f, y + 11f, paint)
+            canvas.drawText("Worker", 35f, y + 11f, paint)
+            canvas.drawText("Owned", 175f, y + 11f, paint)
+            canvas.drawText("Batai", 255f, y + 11f, paint)
+            canvas.drawText("Total", 335f, y + 11f, paint)
+            canvas.drawText("Paid", 415f, y + 11f, paint)
+            canvas.drawText("Due", 495f, y + 11f, paint)
             y += 20f
 
             paint.typeface = Typeface.DEFAULT
-            for (buyer in report.buyerSummaries.take(5)) {
+            for (w in report.workerEarningsBreakdown.take(6)) {
+                if (y > PAGE_HEIGHT - 55f) break
                 paint.color = Color.rgb(40, 40, 40)
-                canvas.drawText(buyer.buyerName, 35f, y + 10f, paint)
-                canvas.drawText(currencyFormat.format(buyer.totalSalesAmountRupees), 210f, y + 10f, paint)
-                canvas.drawText(currencyFormat.format(buyer.amountReceivedRupees), 340f, y + 10f, paint)
-                paint.color = if (buyer.balanceDuePaise > 0) Color.rgb(230, 81, 0) else Color.rgb(46, 125, 50)
-                canvas.drawText(currencyFormat.format(buyer.balanceDueRupees), 460f, y + 10f, paint)
-
-                paint.color = Color.rgb(235, 235, 235)
-                canvas.drawLine(30f, y + 15f, (PAGE_WIDTH - 30).toFloat(), y + 15f, paint)
-                y += 18f
+                canvas.drawText(w.workerName.take(22), 35f, y + 10f, paint)
+                canvas.drawText(currencyFormat.format(w.ownedFarmsEarnedRupees), 175f, y + 10f, paint)
+                canvas.drawText(currencyFormat.format(w.bataiFarmsEarnedRupees), 255f, y + 10f, paint)
+                canvas.drawText(currencyFormat.format(w.totalEarnedRupees), 335f, y + 10f, paint)
+                canvas.drawText(currencyFormat.format(w.amountPaidRupees), 415f, y + 10f, paint)
+                paint.color = if (w.balanceDuePaise > 0L) Color.rgb(198, 40, 40) else Color.rgb(46, 125, 50)
+                canvas.drawText(currencyFormat.format(w.balanceDueRupees), 495f, y + 10f, paint)
+                y += 16f
             }
         }
 

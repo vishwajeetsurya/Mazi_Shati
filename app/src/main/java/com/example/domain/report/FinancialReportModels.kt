@@ -96,6 +96,13 @@ data class BataiReportSummary(
     val ownerFamilyLabourOutstandingPaise: Long = 0L,
     val ownerLabourAdvancePaise: Long = 0L,
     val partnerLabourAdvancePaise: Long = 0L,
+    val ownerAdvancesToPartnerPaise: Long = 0L,
+    // Section A — Bataidar Farming Profit (Pure Crop P&L)
+    val partnerNetCropProfitPaise: Long = 0L,
+    val partnerTotalCombinedProfitPaise: Long = 0L,
+    // Section B — Final Cash Settlement After Stock Sales (Positive = Owner pays Bataidar; Negative = Bataidar owes Owner)
+    val finalStockSaleSettlementPayableToPartnerPaise: Long = 0L,
+    val applicablePlotNames: List<String> = emptyList(),
     val settlementBalancePaise: Long, // Positive = Partner owes Owner; Negative = Owner owes Partner
     val isRuleConfigured: Boolean = true,
     val unconfiguredExpensesCount: Int = 0,
@@ -118,7 +125,48 @@ data class BataiReportSummary(
     val ownerFamilyLabourIncomeRupees: Double get() = ownerFamilyLabourIncomePaise / 100.0
     val ownerFamilyLabourPaidRupees: Double get() = ownerFamilyLabourPaidPaise / 100.0
     val ownerFamilyLabourOutstandingRupees: Double get() = ownerFamilyLabourOutstandingPaise / 100.0
+    val ownerAdvancesToPartnerRupees: Double get() = ownerAdvancesToPartnerPaise / 100.0
+    val partnerNetCropProfitRupees: Double get() = partnerNetCropProfitPaise / 100.0
+    val partnerTotalCombinedProfitRupees: Double get() = partnerTotalCombinedProfitPaise / 100.0
+    val finalStockSaleSettlementPayableToPartnerRupees: Double get() = finalStockSaleSettlementPayableToPartnerPaise / 100.0
     val settlementBalanceRupees: Double get() = settlementBalancePaise / 100.0
+}
+
+/**
+ * Category-wise spending breakdown for all 16 activity categories with rupee amount and % of total spend.
+ */
+data class CategorySpendSummary(
+    val categoryCode: String,
+    val labelEn: String,
+    val labelMr: String,
+    val emoji: String,
+    val amountPaise: Long,
+    val percentageOfTotal: Double
+) {
+    val amountRupees: Double get() = amountPaise / 100.0
+}
+
+/**
+ * Worker / Labour earnings summary across ALL labour types (Daily Wage, Monthly/Contract, Bataidar Family)
+ * and across ALL farms (Owned Farms + Shared/Batai Farms).
+ */
+data class WorkerEarningsSummary(
+    val workerId: String,
+    val workerName: String,
+    val workerTypeLabelEn: String,
+    val workerTypeLabelMr: String,
+    val isBataiFamilyMember: Boolean,
+    val ownedFarmsEarnedPaise: Long,
+    val bataiFarmsEarnedPaise: Long,
+    val totalEarnedPaise: Long,
+    val amountPaidPaise: Long,
+    val balanceDuePaise: Long
+) {
+    val ownedFarmsEarnedRupees: Double get() = ownedFarmsEarnedPaise / 100.0
+    val bataiFarmsEarnedRupees: Double get() = bataiFarmsEarnedPaise / 100.0
+    val totalEarnedRupees: Double get() = totalEarnedPaise / 100.0
+    val amountPaidRupees: Double get() = amountPaidPaise / 100.0
+    val balanceDueRupees: Double get() = balanceDuePaise / 100.0
 }
 
 data class BuyerReceivablesSummary(
@@ -187,7 +235,9 @@ data class CompleteFinancialReportData(
     val buyerSummaries: List<BuyerReceivablesSummary> = emptyList(),
     val costCategoryChart: List<FinancialCategoryChartPoint> = emptyList(),
     val monthlyTrendChart: List<FinancialMonthChartPoint> = emptyList(),
-    val farmCostChart: List<FinancialCategoryChartPoint> = emptyList()
+    val farmCostChart: List<FinancialCategoryChartPoint> = emptyList(),
+    val ownedCategoryBreakdown: List<CategorySpendSummary> = emptyList(),
+    val workerEarningsBreakdown: List<WorkerEarningsSummary> = emptyList()
 ) {
     val totalExpensesRupees: Double get() = totalExpensesPaise / 100.0
     val allocatedCropExpensesRupees: Double get() = allocatedCropExpensesPaise / 100.0

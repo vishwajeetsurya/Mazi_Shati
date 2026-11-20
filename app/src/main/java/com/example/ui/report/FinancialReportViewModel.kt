@@ -3,6 +3,7 @@ package com.example.ui.report
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.batai.BataiAdvance
 import com.example.data.model.batai.BataiAgreement
 import com.example.data.model.batai.Partner
 import com.example.data.model.expense.Expense
@@ -18,6 +19,7 @@ import com.example.data.model.inventory.InventoryItem
 import com.example.data.model.irrigation.IrrigationRecord
 import com.example.data.model.labour.LabourAttendance
 import com.example.data.model.labour.LabourPayout
+import com.example.data.model.labour.Worker
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.FirestoreBataiRepository
 import com.example.data.repository.FirestoreExpenseRepository
@@ -148,7 +150,9 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                 bataiRepo.observePartners(uid),
                 bataiRepo.observeAgreements(uid),
                 inventoryRepo.observeCropCostAllocations(uid),
-                labourRepo.observePayouts(uid)
+                labourRepo.observePayouts(uid),
+                bataiRepo.observeAdvances(uid),
+                labourRepo.observeWorkers(uid)
             ) { tuple ->
                 val farms = tuple[0] as List<Farm>
                 val crops = tuple[1] as List<SessionCrop>
@@ -164,6 +168,8 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                 val agreements = tuple[11] as List<BataiAgreement>
                 val cropCostAllocations = tuple[12] as List<CropCostAllocation>
                 val labourPayouts = tuple[13] as List<LabourPayout>
+                val bataiAdvances = tuple[14] as List<BataiAdvance>
+                val workers = tuple[15] as List<Worker>
 
                 val state = _uiState.value
 
@@ -191,7 +197,9 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                     irrigationRecords = irrigations,
                     bataiAgreements = agreements,
                     cropCostAllocations = cropCostAllocations,
-                    labourPayouts = labourPayouts
+                    labourPayouts = labourPayouts,
+                    bataiAdvances = bataiAdvances,
+                    workers = workers
                 )
 
                 state.copy(

@@ -1,10 +1,13 @@
 package com.example
 
+import com.example.data.model.batai.AssignmentScope
+import com.example.data.model.batai.BataiAdvance
 import com.example.data.model.batai.BataiAgreement
 import com.example.data.model.batai.ExpenseResponsibilityRule
 import com.example.data.model.batai.ExpenseWorkCategory
 import com.example.data.model.batai.LabourResponsibilityRule
 import com.example.data.model.batai.ResponsibilityType
+import com.example.data.model.batai.WorkExpensePayer
 import com.example.data.model.expense.BataiResponsibilityBreakdown
 import com.example.data.model.expense.CropAllocationDetail
 import com.example.data.model.expense.CropAllocationMethod
@@ -23,6 +26,8 @@ import com.example.data.model.inventory.InventoryItem
 import com.example.data.model.irrigation.IrrigationRecord
 import com.example.data.model.labour.LabourAttendance
 import com.example.data.model.labour.LabourPayout
+import com.example.data.model.labour.Worker
+import com.example.data.model.labour.WorkerType
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.domain.report.FinancialReportEngine
 import com.example.domain.report.ReportFilterState
@@ -592,4 +597,198 @@ class FinancialReportEngineTest {
         assertEquals(70_000L, report.bataiFarmsFamilyLabourCreditPaise)
         assertEquals(230_000L, report.bataiFarmsNetSettlementPaise)
     }
+
+    @Test
+    fun testPlotLevelSeparation16CategoryBreakdownWorkerEarningsAndSectionABSettlementWithAdvances() {
+        // Farm with Plot 1 = Owned and Plot 2 = Assigned to Batai Partner
+        val hybridFarm = Farm(id = "farm_hybrid", farmName = "Ganga Hybrid Farm", managementType = "PARTNER_MANAGED")
+        val ownedPlot = Plot(id = "plot_owned", farmId = "farm_hybrid", name = "Plot 1 (Owned)", area = 4.0)
+        val bataiPlot = Plot(id = "plot_batai", farmId = "farm_hybrid", name = "Plot 2 (Batai)", area = 6.0)
+
+        val agreement = BataiAgreement(
+            id = "ag_plot2",
+            ownerId = "owner_1",
+            farmId = "farm_hybrid",
+            partnerId = "partner_ram",
+            partnerName = "Ram Bataidar",
+            scope = AssignmentScope.SELECTED_PLOTS.name,
+            applicablePlotIds = listOf("plot_batai"),
+            effectiveStartDateMillis = 0L,
+            ownerProfitPercentage = 50.0,
+            partnerProfitPercentage = 50.0,
+            workDivisionRules = mapOf(
+                "SEEDS" to WorkExpensePayer.BOTH.name,
+                "FERTILIZER" to WorkExpensePayer.PARTNER.name,
+                "PLOUGH" to WorkExpensePayer.OWNER.name
+            )
+        )
+
+        val workers = listOf(
+            Worker(id = "w_daily", name = "Ajay Daily", workerType = WorkerType.DAILY.name),
+            Worker(id = "w_fam", name = "Ram Wife", workerType = WorkerType.FAMILY_LABOUR.name, isBataiFamilyLabour = true, bataiPartnerId = "partner_ram")
+        )
+
+        // Owned Plot 1 expenses: Seeds ₹3,000 + Plough ₹1,000 + Daily Labour ₹1,000 = ₹5,000
+        val ownedSeeds = Expense(
+            id = "e_own_seeds", farmId = "farm_hybrid", plotId = "plot_owned",
+            category = ExpenseCategory.SEEDS.name, amountPaise = 300_000L, expenseDateMillis = 100L
+        )
+        val ownedPlough = Expense(
+            id = "e_own_plough", farmId = "farm_hybrid", plotId = "plot_owned",
+            category = ExpenseCategory.PLOUGH.name, amountPaise = 100_000L, expenseDateMillis = 100L
+        )
+        val ownedSale = Sale(
+            id = "s_own", farmId = "farm_hybrid", plotId = "plot_owned",
+            totalAmountPaise = 2_000_000L, amountReceivedPaise = 2_000_000L, balanceDuePaise = 0L, saleDateMillis = 200L
+        )
+
+        // Batai Plot 2 expenses:
+        // 1) Seeds ₹4,000 (BOTH 50/50 -> ₹2,000 Owner, ₹2,000 Partner), paid by OWNER upfront -> Owner paid ₹2,000 on behalf of Partner
+        val bataiSeeds = Expense(
+            id = "e_bat_seeds", farmId = "farm_hybrid", plotId = "plot_batai",
+            category = ExpenseCategory.SEEDS.name, amountPaise = 400_000L, paidBy = "OWNER", expenseDateMillis = 100L
+        )
+        // 2) Fertilizer ₹2,000 (100% PARTNER), paid by OWNER upfront -> Owner paid ₹2,000 on behalf of Partner
+        val bataiFertilizer = Expense(
+            id = "e_bat_fert", farmId = "farm_hybrid", plotId = "plot_batai",
+            category = ExpenseCategory.FERTILIZER.name, amountPaise = 200_000L, paidBy = "OWNER", expenseDateMillis = 100L
+        )
+        // 3) Plough ₹1,000 (100% OWNER), paid by PARTNER upfront -> Partner paid ₹1,000 on behalf of Owner
+        val bataiPlough = Expense(
+            id = "e_bat_plough", farmId = "farm_hybrid", plotId = "plot_batai",
+            category = ExpenseCategory.PLOUGH.name, amountPaise = 100_000L, paidBy = "PARTNER", expenseDateMillis = 100L
+        )
+
+        // Batai Plot 2 Crop Sale: ₹20,000 (50/50 -> ₹10,000 Owner share, ₹10,000 Partner share), Owner collected cash
+        val bataiSale = Sale(
+            id = "s_bat", farmId = "farm_hybrid", plotId = "plot_batai", bataiAgreementId = "ag_plot2",
+            totalAmountPaise = 2_000_000L, amountReceivedPaise = 2_000_000L, balanceDuePaise = 0L,
+            cashReceivedBy = "OWNER", saleDateMillis = 200L
+        )
+
+        // Workers across Owned Plot 1 and Batai Plot 2:
+        val attendances = listOf(
+            // Daily worker works on Owned Plot (₹600) AND Batai Plot (₹400) -> Total ₹1,000
+            LabourAttendance(
+                id = "a_d1", farmId = "farm_hybrid", plotId = "plot_owned",
+                workerId = "w_daily", workerName = "Ajay Daily", workerType = WorkerType.DAILY.name,
+                workDateMillis = 120L, earnedAmountPaise = 60_000L
+            ),
+            LabourAttendance(
+                id = "a_d2", farmId = "farm_hybrid", plotId = "plot_batai",
+                workerId = "w_daily", workerName = "Ajay Daily", workerType = WorkerType.DAILY.name,
+                workDateMillis = 125L, earnedAmountPaise = 40_000L
+            ),
+            // Bataidar family member works on Owned Plot (₹400) AND Batai Plot (₹500) -> Total ₹900
+            LabourAttendance(
+                id = "a_f1", farmId = "farm_hybrid", plotId = "plot_owned",
+                workerId = "w_fam", workerName = "Ram Wife", workerType = WorkerType.FAMILY_LABOUR.name,
+                workDateMillis = 130L, earnedAmountPaise = 40_000L,
+                isFamilyLabour = true, isPartnerFamilyLabour = true, isBataiFamilyMember = true,
+                bataiPartnerId = "partner_ram", bataiAgreementId = "ag_plot2"
+            ),
+            LabourAttendance(
+                id = "a_f2", farmId = "farm_hybrid", plotId = "plot_batai",
+                workerId = "w_fam", workerName = "Ram Wife", workerType = WorkerType.FAMILY_LABOUR.name,
+                workDateMillis = 135L, earnedAmountPaise = 50_000L,
+                isFamilyLabour = true, isPartnerFamilyLabour = true, isBataiFamilyMember = true,
+                bataiPartnerId = "partner_ram", bataiAgreementId = "ag_plot2"
+            )
+        )
+
+        // Payouts: Daily worker paid ₹700 (₹300 due), Family member paid ₹200 (₹700 unpaid due)
+        val payouts = listOf(
+            LabourPayout(id = "p_d1", workerId = "w_daily", workerName = "Ajay Daily", farmId = "farm_hybrid", amountPaise = 70_000L, payoutDateMillis = 150L),
+            LabourPayout(id = "p_f1", workerId = "w_fam", workerName = "Ram Wife", farmId = "farm_hybrid", amountPaise = 20_000L, payoutDateMillis = 150L, isPartnerFamilyLabour = true)
+        )
+
+        // Owner Cash Advance to Bataidar: ₹3,000
+        val advances = listOf(
+            BataiAdvance(
+                id = "adv_1", ownerId = "owner_1", agreementId = "ag_plot2",
+                partnerId = "partner_ram", partnerName = "Ram Bataidar",
+                farmId = "farm_hybrid", farmName = "Ganga Hybrid Farm",
+                amountPaise = 300_000L, advanceDateMillis = 140L, note = "Mid-season cash advance"
+            )
+        )
+
+        val report = FinancialReportEngine.generateReport(
+            filter = ReportFilterState(),
+            farms = listOf(hybridFarm),
+            plots = listOf(ownedPlot, bataiPlot),
+            sessionCrops = emptyList(),
+            expenses = listOf(ownedSeeds, ownedPlough, bataiSeeds, bataiFertilizer, bataiPlough),
+            attendances = attendances,
+            inventoryItems = emptyList(),
+            harvests = emptyList(),
+            harvestLots = emptyList(),
+            sales = listOf(ownedSale, bataiSale),
+            buyers = emptyList(),
+            irrigationRecords = emptyList(),
+            bataiAgreements = listOf(agreement),
+            labourPayouts = payouts,
+            bataiAdvances = advances,
+            workers = workers
+        )
+
+        // 1. Owned Farm P&L strictly captures ONLY Plot 1 (Owned)
+        assertEquals(2_000_000L, report.ownerFarmsIncomePaise)
+        // Owned Expenses = Seeds ₹3,000 + Plough ₹1,000 + Labour (₹600 + ₹400) = ₹5,000
+        assertEquals(500_000L, report.ownerFarmsExpensePaise)
+        assertEquals(1_500_000L, report.ownerFarmsNetProfitPaise)
+
+        // 2. Owned 16-Category Spending Breakdown
+        assertEquals(16, report.ownedCategoryBreakdown.size)
+        val seedsCat = report.ownedCategoryBreakdown.first { it.categoryCode == ExpenseCategory.SEEDS.code }
+        val ploughCat = report.ownedCategoryBreakdown.first { it.categoryCode == ExpenseCategory.PLOUGH.code }
+        val labourCat = report.ownedCategoryBreakdown.first { it.categoryCode == ExpenseCategory.LABOUR.code }
+        assertEquals(300_000L, seedsCat.amountPaise)
+        assertEquals(60.0, seedsCat.percentageOfTotal, 0.01)
+        assertEquals(100_000L, ploughCat.amountPaise)
+        assertEquals(20.0, ploughCat.percentageOfTotal, 0.01)
+        assertEquals(100_000L, labourCat.amountPaise)
+        assertEquals(20.0, labourCat.percentageOfTotal, 0.01)
+        assertEquals(100.0, report.ownedCategoryBreakdown.sumOf { it.percentageOfTotal }, 0.01)
+
+        // 3. Worker Earnings Breakdown across Owned & Batai farms
+        assertEquals(2, report.workerEarningsBreakdown.size)
+        val dailySummary = report.workerEarningsBreakdown.first { it.workerId == "w_daily" }
+        assertEquals(60_000L, dailySummary.ownedFarmsEarnedPaise)
+        assertEquals(40_000L, dailySummary.bataiFarmsEarnedPaise)
+        assertEquals(100_000L, dailySummary.totalEarnedPaise)
+        assertEquals(70_000L, dailySummary.amountPaidPaise)
+        assertEquals(30_000L, dailySummary.balanceDuePaise)
+
+        val familySummary = report.workerEarningsBreakdown.first { it.workerId == "w_fam" }
+        assertTrue(familySummary.isBataiFamilyMember)
+        assertEquals(40_000L, familySummary.ownedFarmsEarnedPaise)
+        assertEquals(50_000L, familySummary.bataiFarmsEarnedPaise)
+        assertEquals(90_000L, familySummary.totalEarnedPaise)
+        assertEquals(20_000L, familySummary.amountPaidPaise)
+        assertEquals(70_000L, familySummary.balanceDuePaise)
+
+        // 4. Batai Section A & Section B Settlement
+        val batai = report.bataiSummaries.single()
+        assertEquals(listOf("Plot 2 (Batai)"), batai.applicablePlotNames)
+        assertEquals(1_000_000L, batai.partnerRevenueSharePaise) // ₹10,000 gross crop share
+        assertEquals(400_000L, batai.partnerExpenseResponsibilityPaise) // ₹2,000 seeds + ₹2,000 fertilizer
+        assertEquals(400_000L, batai.ownerPaidOnBehalfOfPartnerPaise)   // Owner paid both upfront
+        assertEquals(100_000L, batai.partnerPaidOnBehalfOfOwnerPaise)   // Partner paid ₹1,000 plough upfront
+        assertEquals(40_000L, batai.partnerFamilyLabourOnOwnerFarmsPaise)
+        assertEquals(50_000L, batai.partnerFamilyLabourOnBataiFarmsPaise)
+        assertEquals(90_000L, batai.partnerFamilyLabourIncomePaise)
+        assertEquals(70_000L, batai.partnerFamilyLabourOutstandingPaise)
+        assertEquals(300_000L, batai.ownerAdvancesToPartnerPaise)
+
+        // Section A:
+        // Net Crop Profit = ₹10,000 - ₹4,000 = ₹6,000 (600,000 paise)
+        assertEquals(600_000L, batai.partnerNetCropProfitPaise)
+        // Combined Profit = ₹6,000 + ₹900 family labour = ₹6,900 (690,000 paise)
+        assertEquals(690_000L, batai.partnerTotalCombinedProfitPaise)
+
+        // Section B:
+        // Final Settlement Payable to Partner = ₹10,000 - ₹4,000 + ₹1,000 + ₹700 - ₹3,000 = ₹4,700 (470,000 paise)
+        assertEquals(470_000L, batai.finalStockSaleSettlementPayableToPartnerPaise)
+    }
 }
+

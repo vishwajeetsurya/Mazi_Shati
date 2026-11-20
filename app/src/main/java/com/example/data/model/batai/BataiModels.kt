@@ -432,3 +432,27 @@ data class ExpenseAccountingAllocation(
     val advancesOrPreviousBalances: Double = 0.0,
     val remainingBalance: Double = 0.0
 )
+
+/**
+ * Cash Advance given by the Farm Owner to a Bataidar partner (e.g., mid-season cash advance / uchal).
+ * Tracked per agreement/partner and deducted in Section B Final Cash Settlement After Stock Sales.
+ */
+@IgnoreExtraProperties
+data class BataiAdvance(
+    val id: String = "",
+    val ownerId: String = "",
+    val agreementId: String = "",
+    val partnerId: String = "",
+    val partnerName: String = "",
+    val farmId: String = "",
+    val farmName: String = "",
+    val amountPaise: Long = 0L,
+    val advanceDateMillis: Long = System.currentTimeMillis(),
+    val note: String = "",
+    @get:PropertyName("isVoided") @field:PropertyName("isVoided") val isVoided: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude val amountRupees: Double get() = amountPaise / 100.0
+}
+

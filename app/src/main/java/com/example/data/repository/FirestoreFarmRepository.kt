@@ -122,7 +122,7 @@ class FirestoreFarmRepository(
                     val list = snapshot.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                         else doc.toObject(Farm::class.java)?.copy(id = doc.id)
-                    }
+                    }.distinctBy { it.id }
                     trySend(list)
                 }
             }
@@ -149,7 +149,7 @@ class FirestoreFarmRepository(
                     val list = snapshot.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                         else doc.toObject(Farm::class.java)?.copy(id = doc.id)
-                    }
+                    }.distinctBy { it.id }
                     trySend(list)
                 }
             }
@@ -280,11 +280,43 @@ class FirestoreFarmRepository(
                     val list = snapshot.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                         else doc.toObject(Plot::class.java)?.copy(id = doc.id)
-                    }
+                    }.distinctBy { it.id }
                     trySend(list)
                 }
             }
         awaitClose { registration.remove() }
+    }
+
+    suspend fun syncExactFarmPlotCount(userId: String, farmId: String) {
+        if (userId.isBlank() || farmId.isBlank()) return
+        try {
+            val snap = firestore.collection("users")
+                .document(userId)
+                .collection("farms")
+                .document(farmId)
+                .collection("plots")
+                .get()
+                .await()
+            val exactCount = snap.documents
+                .filter { doc -> doc.getBoolean("isArchived") != true && doc.getBoolean("archived") != true }
+                .distinctBy { it.id }
+                .size
+            withTimeoutOrNull(2500L) {
+                firestore.collection("users")
+                    .document(userId)
+                    .collection("farms")
+                    .document(farmId)
+                    .update(
+                        mapOf(
+                            "plotCount" to exactCount,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    .await()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "syncExactFarmPlotCount warning: ${e.message}")
+        }
     }
 
     suspend fun createPlot(
@@ -328,10 +360,8 @@ class FirestoreFarmRepository(
             )
             withTimeoutOrNull(2500L) { newDocRef.set(payload).await() }
 
-            // Increment plot count on parent farm document
-            firestore.collection("users").document(userId).collection("farms").document(farmId)
-                .update("plotCount", FieldValue.increment(1))
-                .await()
+            // Recompute exact unique non-archived plot count on parent farm document
+            syncExactFarmPlotCount(userId, farmId)
 
             return newDocRef.id
         } catch (e: Exception) {
@@ -401,9 +431,7 @@ class FirestoreFarmRepository(
                 )
             ).await()
 
-            firestore.collection("users").document(userId).collection("farms").document(farmId)
-                .update("plotCount", FieldValue.increment(-1))
-                .await()
+            syncExactFarmPlotCount(userId, farmId)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             throw e
@@ -435,7 +463,7 @@ class FirestoreFarmRepository(
                 val list = snapshot.documents.mapNotNull { doc ->
                     if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                     else doc.toObject(FarmSession::class.java)?.copy(id = doc.id)
-                }.filter { farmId.isNullOrBlank() || it.farmId == farmId }
+                }.distinctBy { it.id }.filter { farmId.isNullOrBlank() || it.farmId == farmId }
                 trySend(list)
             }
         }
@@ -462,7 +490,7 @@ class FirestoreFarmRepository(
                     val list = snapshot.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                         else doc.toObject(SessionCrop::class.java)?.copy(id = doc.id)
-                    }.filter { it.sessionId == sessionId }
+                    }.distinctBy { it.id }.filter { it.sessionId == sessionId }
                     trySend(list)
                 }
             }
@@ -480,7 +508,7 @@ class FirestoreFarmRepository(
             .await()
         return snap.documents.mapNotNull { doc ->
             doc.toObject(SessionCrop::class.java)?.copy(id = doc.id)
-        }
+        }.distinctBy { it.id }
     }
 
     fun observeAllSessionCrops(userId: String): Flow<List<SessionCrop>> = callbackFlow {
@@ -503,7 +531,7 @@ class FirestoreFarmRepository(
                     val list = snapshot.documents.mapNotNull { doc ->
                         if (doc.getBoolean("isArchived") == true || doc.getBoolean("archived") == true) null
                         else doc.toObject(SessionCrop::class.java)?.copy(id = doc.id)
-                    }
+                    }.distinctBy { it.id }
                     trySend(list)
                 }
             }
@@ -622,6 +650,7 @@ class FirestoreFarmRepository(
                 .document(crop.id)
 
             val payload = mapOf(
+                "cropId" to crop.cropId.ifBlank { crop.cropName.lowercase().replace(" ", "_") },
                 "cropName" to crop.cropName.trim(),
                 "variety" to crop.variety.trim(),
                 "allocatedArea" to crop.allocatedArea,
@@ -638,6 +667,78 @@ class FirestoreFarmRepository(
             withTimeoutOrNull(2500L) { docRef.update(payload).await() }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            throw e
+        }
+    }
+
+    suspend fun updateSession(userId: String, session: FarmSession) {
+        require(userId.isNotBlank() && session.id.isNotBlank()) { "Invalid IDs for session update" }
+        val path = "users/$userId/sessions/${session.id}"
+        try {
+            val docRef = firestore.collection("users")
+                .document(userId)
+                .collection("sessions")
+                .document(session.id)
+            val payload = mapOf(
+                "sessionName" to session.sessionName.trim(),
+                "season" to session.season,
+                "plotId" to session.plotId,
+                "sowingDateMillis" to session.sowingDateMillis,
+                "cropMode" to session.cropMode,
+                "status" to session.status,
+                "intercropRatio" to session.intercropRatio,
+                "notes" to session.notes.trim(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            withTimeoutOrNull(2500L) { docRef.update(payload).await() }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            throw e
+        }
+    }
+
+    suspend fun addSessionCrop(userId: String, crop: SessionCrop): String {
+        require(userId.isNotBlank() && crop.sessionId.isNotBlank() && crop.farmId.isNotBlank()) {
+            "Invalid IDs for adding session crop"
+        }
+        require(crop.cropName.isNotBlank()) { "Crop name is required" }
+        require(crop.allocatedArea > 0) { "Crop allocated area must be greater than zero" }
+
+        val path = "users/$userId/sessionCrops"
+        try {
+            val docRef = firestore.collection("users")
+                .document(userId)
+                .collection("sessionCrops")
+                .document()
+            val harvestDate = if (crop.expectedHarvestDateMillis > 0) {
+                crop.expectedHarvestDateMillis
+            } else {
+                crop.sowingDateMillis + (crop.expectedDurationDays.toLong() * 86_400_000L)
+            }
+            val payload = mapOf(
+                "ownerId" to userId,
+                "sessionId" to crop.sessionId,
+                "farmId" to crop.farmId,
+                "plotId" to crop.plotId,
+                "cropId" to crop.cropId.ifBlank { crop.cropName.lowercase().replace(" ", "_") },
+                "cropName" to crop.cropName.trim(),
+                "variety" to crop.variety.trim(),
+                "allocatedArea" to crop.allocatedArea,
+                "unit" to crop.unit,
+                "sowingDateMillis" to crop.sowingDateMillis,
+                "expectedDurationDays" to crop.expectedDurationDays,
+                "expectedHarvestDateMillis" to harvestDate,
+                "actualHarvestDateMillis" to crop.actualHarvestDateMillis,
+                "status" to crop.status,
+                "notes" to crop.notes.trim(),
+                "isArchived" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            withTimeoutOrNull(2500L) { docRef.set(payload).await() }
+            return docRef.id
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
             throw e
         }
     }

@@ -119,18 +119,30 @@ data class ExpenseIncomeUiState(
     val strings: AppStrings get() = getAppStrings(language)
 
     val selectedFarm: Farm? get() = farms.firstOrNull { it.id == formState.selectedFarmId }
-    val isSelectedFarmBatai: Boolean get() = selectedFarm?.managementType == "PARTNER_MANAGED"
 
     val applicableBataiAgreement: BataiAgreement?
         get() {
-            val farmAgreements = activeAgreements.filter { it.farmId == formState.selectedFarmId }
-            return farmAgreements.firstOrNull { agree ->
-                if (formState.selectedPlotId != null && agree.scope == "SELECTED_PLOTS") {
-                    agree.applicablePlotIds.contains(formState.selectedPlotId)
-                } else if (agree.scope == "ENTIRE_FARM") {
-                    true
-                } else false
-            } ?: farmAgreements.firstOrNull()
+            val farmAgreements = activeAgreements.filter { it.farmId == formState.selectedFarmId && it.status == "ACTIVE" }
+            if (farmAgreements.isEmpty()) return null
+            val plotId = formState.selectedPlotId
+            return if (!plotId.isNullOrBlank()) {
+                farmAgreements.firstOrNull { agree ->
+                    agree.scope == "ENTIRE_FARM" || (agree.scope == "SELECTED_PLOTS" && agree.applicablePlotIds.contains(plotId))
+                }
+            } else {
+                farmAgreements.firstOrNull { it.scope == "ENTIRE_FARM" }
+                    ?: farmAgreements.firstOrNull()
+            }
+        }
+
+    val isSelectedFarmBatai: Boolean
+        get() {
+            val plotId = formState.selectedPlotId
+            val farmAgreements = activeAgreements.filter { it.farmId == formState.selectedFarmId && it.status == "ACTIVE" }
+            if (!plotId.isNullOrBlank() && farmAgreements.isNotEmpty()) {
+                return applicableBataiAgreement != null
+            }
+            return applicableBataiAgreement != null || selectedFarm?.managementType == "PARTNER_MANAGED"
         }
 
     val totalExpensesPaise: Long get() = expenses.filter { !it.isVoided }.sumOf { it.amountPaise }
@@ -256,7 +268,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
         ExpenseIncomeUiState(
             currentTab = g1.tab,
             expenses = g1.expenses,
-            farms = g1.farms.ifEmpty { listOf(Farm(id = "default_farm", ownerId = userPrefsRepo.resolveEffectiveUid(), farmName = "Main Farm", totalArea = 5.0)) },
+            farms = g1.farms,
             farmPlots = g1.plots,
             farmSessions = g1.sessions,
             sessionCrops = g2.crops,
@@ -477,14 +489,25 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun findApplicableAgreement(farmId: String, plotId: String?): BataiAgreement? {
-        val farmAgreements = _activeAgreementsFlow.value.filter { it.farmId == farmId }
-        return farmAgreements.firstOrNull { agree ->
-            if (plotId != null && agree.scope == "SELECTED_PLOTS") {
-                agree.applicablePlotIds.contains(plotId)
-            } else if (agree.scope == "ENTIRE_FARM") {
-                true
-            } else false
-        } ?: farmAgreements.firstOrNull()
+        val farmAgreements = _activeAgreementsFlow.value.filter { it.farmId == farmId && it.status == "ACTIVE" }
+        if (farmAgreements.isEmpty()) return null
+        return if (!plotId.isNullOrBlank()) {
+            farmAgreements.firstOrNull { agree ->
+                agree.scope == "ENTIRE_FARM" || (agree.scope == "SELECTED_PLOTS" && agree.applicablePlotIds.contains(plotId))
+            }
+        } else {
+            farmAgreements.firstOrNull { it.scope == "ENTIRE_FARM" }
+                ?: farmAgreements.firstOrNull()
+        }
+    }
+
+    private fun isSelectionBataiManaged(farmId: String, plotId: String?): Boolean {
+        val farm = _farmsFlow.value.firstOrNull { it.id == farmId }
+        val farmAgreements = _activeAgreementsFlow.value.filter { it.farmId == farmId && it.status == "ACTIVE" }
+        if (!plotId.isNullOrBlank() && farmAgreements.isNotEmpty()) {
+            return findApplicableAgreement(farmId, plotId) != null
+        }
+        return findApplicableAgreement(farmId, plotId) != null || farm?.managementType == "PARTNER_MANAGED"
     }
 
     private fun resolveDefaultResponsibilityPayer(
@@ -493,8 +516,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
         category: ExpenseCategory,
         customTitle: String
     ): WorkExpensePayer {
-        val farm = _farmsFlow.value.firstOrNull { it.id == farmId }
-        if (farm?.managementType != "PARTNER_MANAGED") {
+        if (!isSelectionBataiManaged(farmId, plotId)) {
             return WorkExpensePayer.OWNER
         }
         val agreement = findApplicableAgreement(farmId, plotId) ?: return WorkExpensePayer.BOTH
@@ -508,8 +530,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onFormFarmChange(farmId: String) {
-        val farm = _farmsFlow.value.firstOrNull { it.id == farmId }
-        val isBatai = farm?.managementType == "PARTNER_MANAGED"
+        val isBatai = isSelectionBataiManaged(farmId, null)
         val resolvedPayer = resolveDefaultResponsibilityPayer(
             farmId = farmId,
             plotId = null,
@@ -532,6 +553,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onFormPlotChange(plotId: String?) {
+        val isBatai = isSelectionBataiManaged(_formState.value.selectedFarmId, plotId)
         val resolvedPayer = resolveDefaultResponsibilityPayer(
             farmId = _formState.value.selectedFarmId,
             plotId = plotId,
@@ -542,6 +564,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
             it.copy(
                 selectedPlotId = plotId,
                 responsibilityPayer = resolvedPayer,
+                actualPayer = if (isBatai) it.actualPayer else "OWNER",
                 validationError = null
             )
         }
@@ -982,9 +1005,8 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
 
     fun computeCurrentBataiBreakdown(): BataiResponsibilityBreakdown {
         val form = _formState.value
-        val farm = _farmsFlow.value.firstOrNull { it.id == form.selectedFarmId }
         val amountPaise = form.amountPaise
-        if (farm?.managementType != "PARTNER_MANAGED") {
+        if (!isSelectionBataiManaged(form.selectedFarmId, form.selectedPlotId)) {
             return BataiResponsibilityBreakdown(
                 agreementId = null,
                 isConfigured = true,
@@ -995,7 +1017,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
                 actualPayer = "OWNER",
                 actualAmountPaidPaise = amountPaise,
                 settlementAdjustmentPaise = 0L,
-                statusNote = "100% Owner expense (Owner-managed farm)"
+                statusNote = "100% Owner expense (Owner-managed farm/plot)"
             )
         }
 
@@ -1014,7 +1036,11 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
         val form = _formState.value
         if (form.isSubmitting || form.isUploadingInvoice) return
 
-        val effectiveFarmId = form.selectedFarmId.ifBlank { _farmsFlow.value.firstOrNull()?.id ?: "default_farm" }
+        val effectiveFarmId = form.selectedFarmId.ifBlank { _farmsFlow.value.firstOrNull()?.id ?: "" }
+        if (effectiveFarmId.isBlank()) {
+            _formState.update { it.copy(validationError = "Please create and select a farm first.") }
+            return
+        }
         if (form.amountDouble <= 0.0) {
             _formState.update { it.copy(validationError = "Expense amount must be greater than zero.") }
             return
@@ -1065,7 +1091,7 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
         val allocations = computeCurrentAllocations()
 
         val farm = _farmsFlow.value.firstOrNull { it.id == effectiveFarmId }
-        val isBataiFarm = farm?.managementType == "PARTNER_MANAGED"
+        val isBataiFarm = isSelectionBataiManaged(effectiveFarmId, form.selectedPlotId)
 
         val finalBataiBreakdown: BataiResponsibilityBreakdown? = if (isBataiFarm) {
             computeCurrentBataiBreakdown()

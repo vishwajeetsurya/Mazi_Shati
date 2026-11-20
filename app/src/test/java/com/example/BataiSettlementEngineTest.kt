@@ -57,4 +57,48 @@ class BataiSettlementEngineTest {
         assertTrue(balance > 0L) // Partner owes owner.
         assertTrue(BataiSettlementEngine.signedBalancePaise(0, 1_000, 0, 0) < 0) // Owner owes partner.
     }
+
+    @Test
+    fun signedBalanceIncludesOwnerAdvancesAndUnpaidFamilyLabourCredit() {
+        val balance = BataiSettlementEngine.signedBalancePaise(
+            ownerPaidPartnerExpensePaise = 50_000L,   // ₹500
+            partnerPaidOwnerExpensePaise = 10_000L,   // ₹100
+            ownerCollectedPartnerRevenuePaise = 0L,
+            partnerCollectedOwnerRevenuePaise = 0L,
+            unpaidPartnerFamilyLabourCreditPaise = 30_000L, // ₹300 credit to Bataidar
+            ownerAdvancesToPartnerPaise = 100_000L          // ₹1,000 advance given by Owner
+        )
+        // +500 + 1000 - 100 - 300 = +₹1,100 (Partner owes Owner)
+        assertEquals(110_000L, balance)
+    }
+
+    @Test
+    fun sectionBStockSaleSettlementComputesOwnerPayableAndPartnerOwing() {
+        // Partner Gross Share ₹50,000
+        // - Owner paid partner expenses ₹12,000
+        // + Partner paid owner expenses ₹2,000
+        // + Unpaid family labour ₹4,000
+        // - Cash advances by Owner ₹10,000
+        // = ₹34,000 payable by Owner to Bataidar (positive)
+        val payableToPartner = BataiSettlementEngine.computeStockSaleSettlementPayableToPartnerPaise(
+            partnerGrossCropSharePaise = 5_000_000L,
+            ownerPaidOnBehalfOfPartnerPaise = 1_200_000L,
+            partnerPaidOnBehalfOfOwnerPaise = 200_000L,
+            unpaidPartnerFamilyLabourPaise = 400_000L,
+            ownerAdvancesToPartnerPaise = 1_000_000L
+        )
+        assertEquals(3_400_000L, payableToPartner)
+
+        // When advances + owner-paid expenses exceed gross crop share + credits -> negative (Bataidar owes Owner)
+        val partnerOwesOwner = BataiSettlementEngine.computeStockSaleSettlementPayableToPartnerPaise(
+            partnerGrossCropSharePaise = 1_000_000L,
+            ownerPaidOnBehalfOfPartnerPaise = 800_000L,
+            partnerPaidOnBehalfOfOwnerPaise = 0L,
+            unpaidPartnerFamilyLabourPaise = 100_000L,
+            ownerAdvancesToPartnerPaise = 500_000L
+        )
+        assertEquals(-200_000L, partnerOwesOwner)
+        assertTrue(partnerOwesOwner < 0L)
+    }
 }
+

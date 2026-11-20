@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.batai.AgreementStatus
 import com.example.data.model.batai.AssignmentScope
+import com.example.data.model.batai.BataiAdvance
 import com.example.data.model.batai.BataiAgreement
 import com.example.data.model.batai.CustomWorkRule
 import com.example.data.model.batai.ExpenseResponsibilityRule
@@ -42,6 +43,7 @@ import kotlinx.coroutines.launch
 enum class BataiTab {
     AGREEMENTS,
     PARTNERS,
+    ADVANCES,
     CREATE_AGREEMENT
 }
 
@@ -64,15 +66,30 @@ data class PartnerDialogState(
     val isSaving: Boolean = false
 )
 
+data class AdvanceDialogState(
+    val isOpen: Boolean = false,
+    val advanceId: String? = null,
+    val agreementId: String = "",
+    val partnerId: String = "",
+    val farmId: String = "",
+    val amountRupees: String = "",
+    val advanceDateMillis: Long = System.currentTimeMillis(),
+    val note: String = "",
+    val error: String? = null,
+    val isSaving: Boolean = false
+)
+
 sealed class ConfirmAction {
     data class EndAgreement(val agreement: BataiAgreement) : ConfirmAction()
     data class CancelAgreement(val agreement: BataiAgreement) : ConfirmAction()
     data class ArchivePartner(val partner: Partner) : ConfirmAction()
+    data class DeleteAdvance(val advance: BataiAdvance) : ConfirmAction()
 }
 
 data class CreateAgreementFlowState(
     val editingAgreementId: String? = null,
     val editingAssignmentId: String? = null,
+    val editingPreviousFarmId: String? = null,
     val currentStep: CreateAgreementStep = CreateAgreementStep.SELECT_FARM,
     val selectedFarmId: String = "",
     val selectedPartnerId: String = "",
@@ -149,10 +166,12 @@ data class BataiUiState(
     val partners: List<Partner> = emptyList(),
     val assignments: List<PartnerAssignment> = emptyList(),
     val agreements: List<BataiAgreement> = emptyList(),
+    val advances: List<BataiAdvance> = emptyList(),
     val farms: List<Farm> = emptyList(),
     val farmPlotsMap: Map<String, List<Plot>> = emptyMap(),
     val selectedAgreement: BataiAgreement? = null,
     val partnerDialog: PartnerDialogState = PartnerDialogState(),
+    val advanceDialog: AdvanceDialogState = AdvanceDialogState(),
     val confirmAction: ConfirmAction? = null,
     val createFlow: CreateAgreementFlowState = CreateAgreementFlowState(),
     val isLoading: Boolean = false,
@@ -183,10 +202,12 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
     private val _partnersFlow = MutableStateFlow<List<Partner>>(emptyList())
     private val _assignmentsFlow = MutableStateFlow<List<PartnerAssignment>>(emptyList())
     private val _agreementsFlow = MutableStateFlow<List<BataiAgreement>>(emptyList())
+    private val _advancesFlow = MutableStateFlow<List<BataiAdvance>>(emptyList())
     private val _farmsFlow = MutableStateFlow<List<Farm>>(emptyList())
     private val _farmPlotsMapFlow = MutableStateFlow<Map<String, List<Plot>>>(emptyMap())
     private val _selectedAgreement = MutableStateFlow<BataiAgreement?>(null)
     private val _partnerDialog = MutableStateFlow(PartnerDialogState())
+    private val _advanceDialog = MutableStateFlow(AdvanceDialogState())
     private val _confirmAction = MutableStateFlow<ConfirmAction?>(null)
     private val _createFlow = MutableStateFlow(CreateAgreementFlowState())
     private val _isLoading = MutableStateFlow(false)
@@ -199,6 +220,7 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
     private var partnersJob: Job? = null
     private var assignmentsJob: Job? = null
     private var agreementsJob: Job? = null
+    private var advancesJob: Job? = null
     private var farmsJob: Job? = null
     private val plotsJobs = mutableMapOf<String, Job>()
 
@@ -245,17 +267,21 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
         ) { loading, actionLoading, cloudAuth, errorMsg, successMsg ->
             FiveTuples3(loading, actionLoading, cloudAuth, errorMsg, successMsg)
         },
-        userPrefsRepo.userProfile
-    ) { group1, group2, group3, profile ->
+        combine(_advancesFlow, _advanceDialog, userPrefsRepo.userProfile) { advances, advDialog, profile ->
+            Triple(advances, advDialog, profile)
+        }
+    ) { group1, group2, group3, group4 ->
         BataiUiState(
             currentTab = group1.tab,
             partners = group1.partners,
             assignments = group1.assignments,
             agreements = group1.agreements,
-            farms = group1.farms.ifEmpty { listOf(Farm(id = "default_farm", ownerId = userPrefsRepo.resolveEffectiveUid(), farmName = "Main Farm", totalArea = 5.0)) },
+            advances = group4.first,
+            farms = group1.farms,
             farmPlotsMap = group2.plotsMap,
             selectedAgreement = group2.selectedAgreement,
             partnerDialog = group2.partnerDialog,
+            advanceDialog = group4.second,
             confirmAction = group2.confirmAction,
             createFlow = group2.createFlow,
             isLoading = group3.loading,
@@ -263,7 +289,7 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
             isCloudAuthenticated = group3.cloudAuth,
             errorMessage = group3.errorMsg,
             successMessage = group3.successMsg,
-            language = profile.language
+            language = group4.third.language
         )
     }.stateIn(
         scope = viewModelScope,
@@ -326,16 +352,21 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
             .catch { e -> Log.e("BataiViewModel", "Error observing agreements", e) }
             .launchIn(viewModelScope)
 
+        advancesJob = bataiRepo.observeAdvances(uid)
+            .onEach { advances -> _advancesFlow.value = advances }
+            .catch { e -> Log.e("BataiViewModel", "Error observing advances", e) }
+            .launchIn(viewModelScope)
+
         farmsJob = farmRepo.observeFarms(uid)
             .onEach { farms ->
-                _farmsFlow.value = farms
+                _farmsFlow.value = farms.distinctBy { it.id }
                 // Observe plots for each farm
                 farms.forEach { farm ->
                     if (!plotsJobs.containsKey(farm.id)) {
                         plotsJobs[farm.id] = farmRepo.observePlots(uid, farm.id)
                             .onEach { plots ->
                                 _farmPlotsMapFlow.update { currentMap ->
-                                    currentMap + (farm.id to plots)
+                                    currentMap + (farm.id to plots.distinctBy { it.id })
                                 }
                             }
                             .catch { e -> Log.e("BataiViewModel", "Error observing plots for ${farm.id}", e) }
@@ -354,6 +385,8 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
         assignmentsJob = null
         agreementsJob?.cancel()
         agreementsJob = null
+        advancesJob?.cancel()
+        advancesJob = null
         farmsJob?.cancel()
         farmsJob = null
         plotsJobs.values.forEach { it.cancel() }
@@ -530,9 +563,10 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
                             agreementId = action.agreement.id,
                             assignmentId = action.agreement.assignmentId,
                             newStatus = AgreementStatus.ENDED,
-                            endDateMillis = System.currentTimeMillis()
+                            endDateMillis = System.currentTimeMillis(),
+                            farmId = action.agreement.farmId
                         )
-                        _successMessage.value = "Agreement ended successfully. Historical accounting record preserved."
+                        _successMessage.value = "Agreement ended successfully. Farm management updated and history preserved."
                     }
                     is ConfirmAction.CancelAgreement -> {
                         bataiRepo.updateAgreementStatus(
@@ -540,20 +574,159 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
                             agreementId = action.agreement.id,
                             assignmentId = action.agreement.assignmentId,
                             newStatus = AgreementStatus.CANCELLED,
-                            endDateMillis = System.currentTimeMillis()
+                            endDateMillis = System.currentTimeMillis(),
+                            farmId = action.agreement.farmId
                         )
-                        _successMessage.value = "Agreement cancelled safely. Historical record retained."
+                        _successMessage.value = "Agreement cancelled safely. Farm management updated."
                     }
                     is ConfirmAction.ArchivePartner -> {
                         bataiRepo.archivePartner(uid, action.partner.id)
                         _successMessage.value = "Partner archived."
                     }
+                    is ConfirmAction.DeleteAdvance -> {
+                        bataiRepo.deleteAdvance(uid, action.advance.id)
+                        _successMessage.value = "Cash advance removed safely."
+                    }
                 }
             } catch (e: Exception) {
-                Log.e("BataiViewModel", "Failed to update agreement status", e)
+                Log.e("BataiViewModel", "Failed to execute confirm action", e)
                 _errorMessage.value = e.localizedMessage ?: "Operation failed"
             } finally {
                 _isActionLoading.value = false
+            }
+        }
+    }
+
+    // -------------------------------------------------------------
+    // OWNER CASH ADVANCES TO BATAIDAR
+    // -------------------------------------------------------------
+
+    fun openAddAdvanceDialog(preselectedAgreement: BataiAgreement? = null) {
+        val defaultAgreement = preselectedAgreement
+            ?: _agreementsFlow.value.firstOrNull { it.statusEnum == AgreementStatus.ACTIVE }
+            ?: _agreementsFlow.value.firstOrNull()
+        val defaultPartnerId = defaultAgreement?.partnerId ?: _partnersFlow.value.firstOrNull()?.id.orEmpty()
+        val defaultFarmId = defaultAgreement?.farmId ?: _farmsFlow.value.firstOrNull()?.id.orEmpty()
+        _advanceDialog.value = AdvanceDialogState(
+            isOpen = true,
+            agreementId = defaultAgreement?.id.orEmpty(),
+            partnerId = defaultPartnerId,
+            farmId = defaultFarmId,
+            advanceDateMillis = System.currentTimeMillis()
+        )
+    }
+
+    fun openEditAdvanceDialog(advance: BataiAdvance) {
+        val amtText = if (advance.amountPaise % 100L == 0L) {
+            (advance.amountPaise / 100L).toString()
+        } else {
+            (advance.amountPaise / 100.0).toString()
+        }
+        _advanceDialog.value = AdvanceDialogState(
+            isOpen = true,
+            advanceId = advance.id,
+            agreementId = advance.agreementId,
+            partnerId = advance.partnerId,
+            farmId = advance.farmId,
+            amountRupees = amtText,
+            advanceDateMillis = advance.advanceDateMillis,
+            note = advance.note
+        )
+    }
+
+    fun closeAdvanceDialog() {
+        _advanceDialog.value = AdvanceDialogState(isOpen = false)
+    }
+
+    fun onAdvanceAgreementChange(agreementId: String) {
+        val agreement = _agreementsFlow.value.firstOrNull { it.id == agreementId }
+        _advanceDialog.update {
+            it.copy(
+                agreementId = agreementId,
+                partnerId = agreement?.partnerId ?: it.partnerId,
+                farmId = agreement?.farmId ?: it.farmId,
+                error = null
+            )
+        }
+    }
+
+    fun onAdvancePartnerChange(partnerId: String) {
+        val matchingAgreement = _agreementsFlow.value.firstOrNull { it.partnerId == partnerId && it.statusEnum == AgreementStatus.ACTIVE }
+            ?: _agreementsFlow.value.firstOrNull { it.partnerId == partnerId }
+        _advanceDialog.update {
+            it.copy(
+                partnerId = partnerId,
+                agreementId = matchingAgreement?.id ?: it.agreementId,
+                farmId = matchingAgreement?.farmId ?: it.farmId,
+                error = null
+            )
+        }
+    }
+
+    fun onAdvanceAmountChange(amount: String) {
+        val filtered = amount.filter { it.isDigit() || it == '.' }
+        _advanceDialog.update { it.copy(amountRupees = filtered, error = null) }
+    }
+
+    fun onAdvanceDateChange(dateMillis: Long) {
+        _advanceDialog.update { it.copy(advanceDateMillis = dateMillis, error = null) }
+    }
+
+    fun onAdvanceNoteChange(note: String) {
+        _advanceDialog.update { it.copy(note = note, error = null) }
+    }
+
+    fun promptDeleteAdvance(advance: BataiAdvance) {
+        _confirmAction.value = ConfirmAction.DeleteAdvance(advance)
+    }
+
+    fun saveAdvance() {
+        val dialog = _advanceDialog.value
+        val amountDouble = dialog.amountRupees.toDoubleOrNull() ?: 0.0
+        if (amountDouble <= 0.0) {
+            _advanceDialog.update { it.copy(error = "Enter an advance amount greater than ₹0") }
+            return
+        }
+        val agreement = _agreementsFlow.value.firstOrNull { it.id == dialog.agreementId }
+        val partnerId = dialog.partnerId.ifBlank { agreement?.partnerId.orEmpty() }
+        if (partnerId.isBlank()) {
+            _advanceDialog.update { it.copy(error = "Please select a Bataidar partner or agreement") }
+            return
+        }
+        val partnerName = _partnersFlow.value.firstOrNull { it.id == partnerId }?.name
+            ?: agreement?.partnerName
+            ?: "Bataidar"
+        val farmId = dialog.farmId.ifBlank { agreement?.farmId.orEmpty() }
+        val farmName = _farmsFlow.value.firstOrNull { it.id == farmId }?.farmName.orEmpty()
+        val amountPaise = kotlin.math.round(amountDouble * 100.0).toLong()
+        val uid = userPrefsRepo.resolveEffectiveUid()
+
+        _advanceDialog.update { it.copy(isSaving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val model = BataiAdvance(
+                    id = dialog.advanceId ?: "",
+                    ownerId = uid,
+                    agreementId = agreement?.id ?: dialog.agreementId,
+                    partnerId = partnerId,
+                    partnerName = partnerName,
+                    farmId = farmId,
+                    farmName = farmName,
+                    amountPaise = amountPaise,
+                    advanceDateMillis = dialog.advanceDateMillis,
+                    note = dialog.note.trim()
+                )
+                if (dialog.advanceId.isNullOrBlank()) {
+                    bataiRepo.createAdvance(uid, model)
+                    _successMessage.value = "Cash advance of ₹${dialog.amountRupees} recorded for $partnerName."
+                } else {
+                    bataiRepo.updateAdvance(uid, model)
+                    _successMessage.value = "Cash advance updated successfully."
+                }
+                _advanceDialog.value = AdvanceDialogState(isOpen = false)
+            } catch (e: Exception) {
+                Log.e("BataiViewModel", "Failed to save advance", e)
+                _advanceDialog.update { it.copy(isSaving = false, error = e.localizedMessage ?: "Failed to save advance") }
             }
         }
     }
@@ -571,7 +744,7 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
         _currentTab.value = BataiTab.CREATE_AGREEMENT
     }
 
-    fun startEditAgreementFlow(agreement: BataiAgreement, initialStep: CreateAgreementStep = CreateAgreementStep.RULES_CONFIGURATION) {
+    fun startEditAgreementFlow(agreement: BataiAgreement, initialStep: CreateAgreementStep = CreateAgreementStep.SELECT_FARM) {
         val restoredExpenseRules = ExpenseWorkCategory.values().associateWith { cat ->
             agreement.expenseRules.firstOrNull { it.category == cat.code }
                 ?: ExpenseResponsibilityRule(category = cat.code, responsibilityType = ResponsibilityType.UNCONFIGURED.name)
@@ -593,6 +766,7 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
         _createFlow.value = CreateAgreementFlowState(
             editingAgreementId = agreement.id,
             editingAssignmentId = agreement.assignmentId,
+            editingPreviousFarmId = agreement.farmId,
             currentStep = initialStep,
             selectedFarmId = agreement.farmId,
             selectedPartnerId = agreement.partnerId,
@@ -769,8 +943,7 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun nextWizardStep() {
         val flow = _createFlow.value
-        val effectiveFarms = _farmsFlow.value.ifEmpty { listOf(Farm(id = "default_farm", ownerId = userPrefsRepo.resolveEffectiveUid(), farmName = "Main Farm", totalArea = 5.0)) }
-        val farm = effectiveFarms.firstOrNull { it.id == flow.selectedFarmId } ?: effectiveFarms.first()
+        val farm = _farmsFlow.value.firstOrNull { it.id == flow.selectedFarmId }
         val farmPlots = _farmPlotsMapFlow.value[flow.selectedFarmId] ?: emptyList()
 
         val error = flow.validateCurrentStep(farm, farmPlots)
@@ -810,13 +983,12 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
 
         val resolvedUid = userPrefsRepo.resolveEffectiveUid()
 
-        val effectiveFarms = _farmsFlow.value.ifEmpty { listOf(Farm(id = "default_farm", ownerId = resolvedUid, farmName = "Main Farm", totalArea = 5.0)) }
-        val farm = effectiveFarms.firstOrNull { it.id == flow.selectedFarmId } ?: effectiveFarms.first()
+        val farm = _farmsFlow.value.firstOrNull { it.id == flow.selectedFarmId }
         val partner = _partnersFlow.value.firstOrNull { it.id == flow.selectedPartnerId }
         val farmPlots = _farmPlotsMapFlow.value[flow.selectedFarmId] ?: emptyList()
 
         if (farm == null) {
-            _createFlow.update { it.copy(validationError = "Selected farm not found.") }
+            _createFlow.update { it.copy(validationError = "Please create and select a valid farm first.") }
             return
         }
         if (partner == null) {
@@ -932,7 +1104,8 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
                         assignmentId = flow.editingAssignmentId ?: "",
                         agreementId = flow.editingAgreementId,
                         assignment = assignment,
-                        agreement = agreement
+                        agreement = agreement,
+                        previousFarmId = flow.editingPreviousFarmId
                     )
                     _successMessage.value = "Batai agreement for '${farm.farmName}' updated successfully!"
                 } else {
@@ -981,8 +1154,8 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
         _isActionLoading.value = true
         viewModelScope.launch {
             try {
-                bataiRepo.deleteAgreement(uid, agreement.id, agreement.assignmentId)
-                _successMessage.value = "Batai agreement deleted."
+                bataiRepo.deleteAgreement(uid, agreement.id, agreement.assignmentId, agreement.farmId)
+                _successMessage.value = "Batai agreement deleted. Farm management updated."
             } catch (e: Exception) {
                 _errorMessage.value = e.localizedMessage ?: "Failed to delete agreement"
             } finally {

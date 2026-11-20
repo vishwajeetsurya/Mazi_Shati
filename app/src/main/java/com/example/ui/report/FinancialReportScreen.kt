@@ -70,12 +70,14 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.expense.ExpenseCategory
 import com.example.domain.report.BataiReportSummary
+import com.example.domain.report.CategorySpendSummary
 import com.example.domain.report.CompleteFinancialReportData
 import com.example.domain.report.CropFinancialSummary
 import com.example.domain.report.FinancialCategoryChartPoint
 import com.example.domain.report.FinancialChartDataEngine
 import com.example.domain.report.FinancialMonthChartPoint
 import com.example.domain.report.ReportPdfExporter
+import com.example.domain.report.WorkerEarningsSummary
 import com.example.ui.components.BadgeStatus
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HeroKpiCard
@@ -399,6 +401,22 @@ fun FinancialReportScreen(
                                     OverallPnlSummaryCard(
                                         report = state.reportData,
                                         currencyFormat = currencyFormat
+                                    )
+                                }
+                                if (state.selectedManagementType != "PARTNER_MANAGED") {
+                                    item {
+                                        OwnedCategorySpendBreakdownCard(
+                                            categories = state.reportData.ownedCategoryBreakdown,
+                                            currencyFormat = currencyFormat,
+                                            isMarathi = isMarathi
+                                        )
+                                    }
+                                }
+                                item {
+                                    WorkerLabourEarningsCard(
+                                        workers = state.reportData.workerEarningsBreakdown,
+                                        currencyFormat = currencyFormat,
+                                        isMarathi = isMarathi
                                     )
                                 }
                                 item {
@@ -1306,13 +1324,265 @@ private fun BataiHeroMiniTile(
 }
 
 @Composable
+private fun OwnedCategorySpendBreakdownCard(
+    categories: List<CategorySpendSummary>,
+    currencyFormat: NumberFormat,
+    isMarathi: Boolean
+) {
+    val totalSpendPaise = remember(categories) { categories.sumOf { it.amountPaise } }
+    var showZeroCategories by remember { mutableStateOf(false) }
+    val visibleCategories = remember(categories, showZeroCategories) {
+        if (showZeroCategories) categories else categories.filter { it.amountPaise > 0L }.ifEmpty { categories }
+    }
+
+    StandardTonalCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("owned_category_breakdown_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isMarathi) "मालकी शेती — वर्गवारीनुसार खर्च (१६ कामे)" else "Category-Wise Spending (16 Activities)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isMarathi) "एकूण मालकी शेती खर्च: ${currencyFormat.format(totalSpendPaise / 100.0)}" else "Owned Farms Total Spend: ${currencyFormat.format(totalSpendPaise / 100.0)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (categories.any { it.amountPaise == 0L } && categories.any { it.amountPaise > 0L }) {
+                    OutlinedButton(
+                        onClick = { showZeroCategories = !showZeroCategories },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (showZeroCategories) {
+                                if (isMarathi) "फक्त सक्रिय" else "Active Only"
+                            } else {
+                                if (isMarathi) "सर्व १६ पहा" else "Show All 16"
+                            },
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+
+            if (totalSpendPaise <= 0L) {
+                Text(
+                    text = if (isMarathi) "मालकीच्या शेतीवर अद्याप खर्च नोंदवलेला नाही." else "No expenses recorded for Owner-managed farms/plots yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                visibleCategories.forEach { cat ->
+                    val fraction = (cat.percentageOfTotal / 100.0).toFloat().coerceIn(0f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${cat.emoji} ${if (isMarathi) cat.labelMr else cat.labelEn}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (cat.amountPaise > 0L) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${currencyFormat.format(cat.amountRupees)} (${String.format(Locale.US, "%.1f", cat.percentageOfTotal)}%)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (cat.amountPaise > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            if (fraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction.coerceAtLeast(0.02f))
+                                        .fillMaxHeight()
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkerLabourEarningsCard(
+    workers: List<WorkerEarningsSummary>,
+    currencyFormat: NumberFormat,
+    isMarathi: Boolean
+) {
+    val totalOwned = remember(workers) { workers.sumOf { it.ownedFarmsEarnedPaise } }
+    val totalBatai = remember(workers) { workers.sumOf { it.bataiFarmsEarnedPaise } }
+    val totalCombined = remember(workers) { workers.sumOf { it.totalEarnedPaise } }
+    val totalPaid = remember(workers) { workers.sumOf { it.amountPaidPaise } }
+    val totalDue = remember(workers) { workers.sumOf { it.balanceDuePaise } }
+
+    StandardTonalCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("worker_labour_earnings_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = if (isMarathi) "कामगार व मजूर कमाई — सर्व शेती (मालकी + बटाई)" else "Labour & Worker Earnings (All Farms)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (isMarathi) {
+                    "रोजंदारी, मासिक आणि बटाईदार कुटुंब मजुरांची मालकी व बटाई शेतीवरील एकत्रित कमाई"
+                } else {
+                    "Daily-wage, monthly/contract, and Bataidar family members across Owned & Shared (Batai) farms"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (workers.isEmpty()) {
+                Text(
+                    text = if (isMarathi) "अद्याप कामगार हजेरी किंवा मजुरी नोंदी नाहीत." else "No worker attendance or labour earnings recorded yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                workers.forEach { w ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (w.isBataiFamilyMember) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = w.workerName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (isMarathi) w.workerTypeLabelMr else w.workerTypeLabelEn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (w.isBataiFamilyMember) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = currencyFormat.format(w.totalEarnedRupees),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (isMarathi) "एकूण कमाई" else "Total Earned",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${if (isMarathi) "मालकी शेती:" else "Owned:"} ${currencyFormat.format(w.ownedFarmsEarnedRupees)}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    text = "${if (isMarathi) "बटाई शेती:" else "Batai:"} ${currencyFormat.format(w.bataiFarmsEarnedRupees)}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${if (isMarathi) "दिलेले (Paid):" else "Paid:"} ${currencyFormat.format(w.amountPaidRupees)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${if (isMarathi) "बाकी देणे:" else "Balance Due:"} ${currencyFormat.format(w.balanceDueRupees)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (w.balanceDuePaise > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (isMarathi) "एकूण मालकी + बटाई मजुरी" else "Total Combined (Owned + Batai)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(currencyFormat.format(totalCombined / 100.0), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "${if (isMarathi) "मालकी:" else "Owned:"} ${currencyFormat.format(totalOwned / 100.0)} | ${if (isMarathi) "बटाई:" else "Batai:"} ${currencyFormat.format(totalBatai / 100.0)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${if (isMarathi) "बाकी:" else "Due:"} ${currencyFormat.format(totalDue / 100.0)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (totalDue > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BataiSettlementCard(
     summary: BataiReportSummary,
     currencyFormat: NumberFormat,
     isMarathi: Boolean = false
 ) {
-    StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    StandardTonalCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("batai_settlement_card_${summary.agreementId}")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1320,7 +1590,8 @@ private fun BataiSettlementCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     ProfileAvatar(name = summary.partnerName, size = 40.dp)
                     Column {
@@ -1329,15 +1600,22 @@ private fun BataiSettlementCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        val scopeLabel = if (summary.applicablePlotNames.isNotEmpty()) {
+                            "${summary.farmName} (${summary.applicablePlotNames.joinToString(", ")})"
+                        } else {
+                            summary.farmName
+                        }
                         Text(
-                            text = stringResource(id = R.string.report_batai_breakdown_title),
+                            text = scopeLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 StatusBadge(
-                    label = "${summary.ownerProfitPercentage}% / ${summary.partnerProfitPercentage}%",
+                    label = "${summary.ownerProfitPercentage.toInt()}% / ${summary.partnerProfitPercentage.toInt()}%",
                     status = BadgeStatus.INFO
                 )
             }
@@ -1359,219 +1637,175 @@ private fun BataiSettlementCard(
                 )
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${stringResource(id = R.string.report_owner_revenue_share)} (${summary.ownerProfitPercentage}%):", style = MaterialTheme.typography.bodyMedium)
-                Text(currencyFormat.format(summary.ownerRevenueSharePaise / 100.0), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${stringResource(id = R.string.report_partner_revenue_share)} (${summary.partnerProfitPercentage}%):", style = MaterialTheme.typography.bodyMedium)
-                Text(currencyFormat.format(summary.partnerRevenueSharePaise / 100.0), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            }
-
-            if (summary.ownerRevenueCashReceivedPaise > 0L || summary.partnerRevenueCashReceivedPaise > 0L) {
-                HorizontalDivider()
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.report_owner_receipts), style = MaterialTheme.typography.bodySmall)
-                    Text(currencyFormat.format(summary.ownerRevenueCashReceivedPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.report_partner_receipts), style = MaterialTheme.typography.bodySmall)
-                    Text(currencyFormat.format(summary.partnerRevenueCashReceivedPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                }
-                if (summary.ownerCollectedPartnerRevenuePaise > 0L) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.report_owner_collected_partner_share), style = MaterialTheme.typography.bodySmall)
-                        Text(currencyFormat.format(summary.ownerCollectedPartnerRevenuePaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (summary.partnerCollectedOwnerRevenuePaise > 0L) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.report_partner_collected_owner_share), style = MaterialTheme.typography.bodySmall)
-                        Text(currencyFormat.format(summary.partnerCollectedOwnerRevenuePaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            Text(
-                stringResource(id = R.string.report_expense_resp_header),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(id = R.string.report_owner_expense_resp), style = MaterialTheme.typography.bodySmall)
-                Text(currencyFormat.format(summary.ownerExpenseResponsibilityPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(id = R.string.report_owner_actual_paid), style = MaterialTheme.typography.bodySmall)
-                Text(currencyFormat.format(summary.ownerActualPaidPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(id = R.string.report_partner_expense_resp), style = MaterialTheme.typography.bodySmall)
-                Text(currencyFormat.format(summary.partnerExpenseResponsibilityPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(id = R.string.report_partner_actual_paid), style = MaterialTheme.typography.bodySmall)
-                Text(currencyFormat.format(summary.partnerActualPaidPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-            }
-
-            if (summary.partnerFamilyLabourIncomePaise > 0L) {
-                HorizontalDivider()
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
+            // ================================================================
+            // SECTION A — BATAIDAR FARMING PROFIT (PURE CROP P&L)
+            // ================================================================
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = if (isMarathi) "बटाईदार कुटुंब मजुरी उत्पन्न (जमा रक्कम)" else "Bataidar Family Labour Earnings",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                    Text(
+                        text = if (isMarathi) "विभाग अ — बटाईदार शेती नफा (शुद्ध पीक नफा-तोटा)" else "SECTION A — BATAIDAR FARMING PROFIT (PURE CROP P&L)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    SettlementRow(
+                        label = if (isMarathi) "बटाईदार एकूण पीक विक्री वाटा (${summary.partnerProfitPercentage.toInt()}%)" else "Bataidar Gross Crop Share (${summary.partnerProfitPercentage.toInt()}%)",
+                        value = currencyFormat.format(summary.partnerRevenueShareRupees)
+                    )
+                    SettlementRow(
+                        label = if (isMarathi) "वजा: बटाईदाराचा शेती खर्च वाटा" else "Less: Bataidar's Share of Farm Expenses",
+                        value = "- ${currencyFormat.format(summary.partnerExpenseResponsibilityRupees)}",
+                        valueColor = MaterialTheme.colorScheme.error
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    SettlementRow(
+                        label = if (isMarathi) "= बटाईदार निव्वळ पीक नफा" else "= Bataidar Net Crop Profit",
+                        value = currencyFormat.format(summary.partnerNetCropProfitRupees),
+                        bold = true,
+                        valueColor = if (summary.partnerNetCropProfitPaise >= 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                    if (summary.partnerFamilyLabourIncomePaise > 0L) {
+                        SettlementRow(
+                            label = if (isMarathi) "अधिक: बटाईदार कुटुंब मजुरी उत्पन्न (बटाई + मालकी शेत)" else "Plus: Bataidar Family Labour Income (Batai + Owned)",
+                            value = "+ ${currencyFormat.format(summary.partnerFamilyLabourIncomeRupees)}",
+                            valueColor = MaterialTheme.colorScheme.primary
                         )
-                        if (summary.partnerFamilyLabourOnOwnerFarmsPaise > 0L) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    text = if (isMarathi) "मालकीच्या शेतीवरील मजुरी" else "Earned on Owner's Farm",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    text = currencyFormat.format(summary.partnerFamilyLabourOnOwnerFarmsPaise / 100.0),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        if (summary.partnerFamilyLabourOnBataiFarmsPaise > 0L) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    text = if (isMarathi) "बटाई शेतीवरील मजुरी" else "Earned on Batai Farm",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    text = currencyFormat.format(summary.partnerFamilyLabourOnBataiFarmsPaise / 100.0),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        if (summary.partnerFamilyLabourOnBataiFarmsPaise > 0L || summary.partnerFamilyLabourOnOwnerFarmsPaise > 0L) {
                             Text(
-                                text = if (isMarathi) "एकूण कुटुंब मजुरी" else "Total Family Labour Earned",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = currencyFormat.format(summary.partnerFamilyLabourIncomePaise / 100.0),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                text = if (isMarathi) "दिलेली मजुरी (Paid)" else "Paid to Family Members",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = currencyFormat.format(summary.partnerFamilyLabourPaidPaise / 100.0),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                text = if (isMarathi) "अंतिम हिशोबात जमा (Unpaid Credit)" else "Credited to Final Settlement",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "+${currencyFormat.format(summary.partnerFamilyLabourOutstandingPaise / 100.0)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
+                                text = if (isMarathi) {
+                                    "   • बटाई शेत: ${currencyFormat.format(summary.partnerFamilyLabourOnBataiFarmsRupees)} | मालकी शेत: ${currencyFormat.format(summary.partnerFamilyLabourOnOwnerFarmsRupees)}"
+                                } else {
+                                    "   • Batai Farm: ${currencyFormat.format(summary.partnerFamilyLabourOnBataiFarmsRupees)} | Owned Farm: ${currencyFormat.format(summary.partnerFamilyLabourOnOwnerFarmsRupees)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                }
-            }
-
-            if (summary.ownerFamilyLabourIncomePaise > 0L) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(id = R.string.report_owner_family_labour), style = MaterialTheme.typography.bodySmall)
-                    Text(currencyFormat.format(summary.ownerFamilyLabourIncomePaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(id = R.string.report_owner_family_paid), style = MaterialTheme.typography.bodySmall)
-                    Text(currencyFormat.format(summary.ownerFamilyLabourPaidPaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(id = R.string.report_owner_family_due), style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        currencyFormat.format(summary.ownerFamilyLabourOutstandingPaise / 100.0),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    SettlementRow(
+                        label = if (isMarathi) "= बटाईदाराचा एकूण एकत्रित नफा" else "= Total Combined Profit Earned by Bataidar",
+                        value = currencyFormat.format(summary.partnerTotalCombinedProfitRupees),
+                        bold = true,
+                        valueColor = if (summary.partnerTotalCombinedProfitPaise >= 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                 }
             }
 
-            if (summary.ownerPaidOnBehalfOfPartnerPaise > 0) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            // ================================================================
+            // SECTION B — FINAL CASH SETTLEMENT AFTER STOCK SALES
+            // ================================================================
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        stringResource(id = R.string.report_owner_paid_on_behalf),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (isMarathi) "विभाग ब — पीक विक्रीनंतरचा अंतिम रोख हिशोब" else "SECTION B — FINAL CASH SETTLEMENT AFTER STOCK SALES",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = currencyFormat.format(summary.ownerPaidOnBehalfOfPartnerPaise / 100.0),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                    SettlementRow(
+                        label = if (isMarathi) "बटाईदार एकूण पीक विक्री वाटा" else "Bataidar Gross Crop Share",
+                        value = currencyFormat.format(summary.partnerRevenueShareRupees)
+                    )
+                    SettlementRow(
+                        label = if (isMarathi) "वजा: बटाईदाराच्या वाट्याचा मालकाने भरलेला खर्च" else "Less: Bataidar Expenses Paid by Owner",
+                        value = "- ${currencyFormat.format(summary.ownerPaidOnBehalfOfPartnerRupees)}",
+                        valueColor = MaterialTheme.colorScheme.error
+                    )
+                    SettlementRow(
+                        label = if (isMarathi) "अधिक: मालकाच्या वाट्याचा बटाईदाराने भरलेला खर्च" else "Plus: Owner Expenses Paid by Bataidar",
+                        value = "+ ${currencyFormat.format(summary.partnerPaidOnBehalfOfOwnerRupees)}",
+                        valueColor = MaterialTheme.colorScheme.primary
+                    )
+                    SettlementRow(
+                        label = if (isMarathi) "अधिक: बटाईदार कुटुंब थकीत मजुरी (बटाई + मालकी शेत)" else "Plus: Unpaid Bataidar Family Labour Wages",
+                        value = "+ ${currencyFormat.format(summary.partnerFamilyLabourOutstandingRupees)}",
+                        valueColor = MaterialTheme.colorScheme.primary
+                    )
+                    SettlementRow(
+                        label = if (isMarathi) "वजा: मालकाने दिलेली रोख आगाऊ / उचल" else "Less: Cash Advances Given by Owner",
+                        value = "- ${currencyFormat.format(summary.ownerAdvancesToPartnerRupees)}",
+                        valueColor = MaterialTheme.colorScheme.error
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+
+                    val payableToPartner = summary.finalStockSaleSettlementPayableToPartnerPaise
+                    val payableLabel = when {
+                        payableToPartner > 0L -> if (isMarathi) "मालकाने बटाईदाराला देय रक्कम" else "Owner Pays Bataidar"
+                        payableToPartner < 0L -> if (isMarathi) "बटाईदाराकडून मालकाला येणे" else "Bataidar Owes Owner"
+                        else -> if (isMarathi) "अंतिम हिशोब समतोल" else "Fully Settled"
+                    }
+                    SettlementRow(
+                        label = "= $payableLabel",
+                        value = currencyFormat.format(kotlin.math.abs(payableToPartner) / 100.0),
+                        bold = true,
+                        valueColor = if (payableToPartner >= 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                 }
             }
 
-            if (summary.partnerPaidOnBehalfOfOwnerPaise > 0) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        stringResource(id = R.string.report_partner_paid_on_behalf),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary
+            // Owner vs Partner Actual Outlay & Receipts Audit Details
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (isMarathi) "खर्च व विक्री तपशील (Audit)" else "Expense & Receipt Audit Details",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                SettlementRow(
+                    label = "${stringResource(id = R.string.report_owner_revenue_share)} (${summary.ownerProfitPercentage.toInt()}%)",
+                    value = currencyFormat.format(summary.ownerRevenueShareRupees)
+                )
+                SettlementRow(
+                    label = stringResource(id = R.string.report_owner_expense_resp),
+                    value = currencyFormat.format(summary.ownerExpenseResponsibilityRupees)
+                )
+                SettlementRow(
+                    label = stringResource(id = R.string.report_owner_actual_paid),
+                    value = currencyFormat.format(summary.ownerActualPaidRupees)
+                )
+                SettlementRow(
+                    label = stringResource(id = R.string.report_partner_actual_paid),
+                    value = currencyFormat.format(summary.partnerActualPaidRupees)
+                )
+                if (summary.ownerRevenueCashReceivedPaise > 0L || summary.partnerRevenueCashReceivedPaise > 0L) {
+                    SettlementRow(
+                        label = stringResource(R.string.report_owner_receipts),
+                        value = currencyFormat.format(summary.ownerRevenueCashReceivedPaise / 100.0)
                     )
-                    Text(
-                        text = currencyFormat.format(summary.partnerPaidOnBehalfOfOwnerPaise / 100.0),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.tertiary
+                    SettlementRow(
+                        label = stringResource(R.string.report_partner_receipts),
+                        value = currencyFormat.format(summary.partnerRevenueCashReceivedPaise / 100.0)
                     )
                 }
-            }
-
-            if (summary.ownerLabourAdvancePaise > 0L || summary.partnerLabourAdvancePaise > 0L) {
-                HorizontalDivider()
                 if (summary.ownerLabourAdvancePaise > 0L) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.report_owner_labour_advance), style = MaterialTheme.typography.bodySmall)
-                        Text(currencyFormat.format(summary.ownerLabourAdvancePaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                    }
+                    SettlementRow(
+                        label = stringResource(R.string.report_owner_labour_advance),
+                        value = currencyFormat.format(summary.ownerLabourAdvancePaise / 100.0)
+                    )
                 }
                 if (summary.partnerLabourAdvancePaise > 0L) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.report_partner_labour_advance), style = MaterialTheme.typography.bodySmall)
-                        Text(currencyFormat.format(summary.partnerLabourAdvancePaise / 100.0), style = MaterialTheme.typography.bodySmall)
-                    }
+                    SettlementRow(
+                        label = stringResource(R.string.report_partner_labour_advance),
+                        value = currencyFormat.format(summary.partnerLabourAdvancePaise / 100.0)
+                    )
                 }
             }
-
-            HorizontalDivider()
 
             if (!summary.isRuleConfigured) {
                 Surface(
@@ -1603,7 +1837,7 @@ private fun BataiSettlementCard(
                     )
                     Text(
                         text = if (isMarathi) summary.settlementNoteMr else summary.settlementNoteEn,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -1613,25 +1847,69 @@ private fun BataiSettlementCard(
     }
 }
 
+@Composable
+private fun SettlementRow(
+    label: String,
+    value: String,
+    bold: Boolean = false,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = valueColor
+        )
+    }
+}
+
 private fun buildReportShareText(
     pnl: CompleteFinancialReportData,
     currencyFormat: NumberFormat
 ): String {
     return buildString {
         appendLine("SMART KRUSHI FINANCIAL REPORT")
-        appendLine("Gross Sales: ${currencyFormat.format(pnl.grossSalesPaise / 100.0)}")
-        appendLine("Net Revenue: ${currencyFormat.format(pnl.netSalesPaise / 100.0)}")
-        appendLine("Total Expenses: ${currencyFormat.format(pnl.totalExpensesPaise / 100.0)}")
-        appendLine("Net Profit/Loss: ${currencyFormat.format(pnl.netProfitPaise / 100.0)}")
+        appendLine("Owned Farms Income: ${currencyFormat.format(pnl.ownerFarmsIncomeRupees)}")
+        appendLine("Owned Farms Expenses: ${currencyFormat.format(pnl.ownerFarmsExpenseRupees)}")
+        appendLine("Owned Farms Net Profit: ${currencyFormat.format(pnl.ownerFarmsNetProfitRupees)}")
         if (pnl.overallRoiPercentage != null) {
             appendLine("ROI: ${String.format(Locale.US, "%.1f", pnl.overallRoiPercentage)}%")
         }
+        val activeCats = pnl.ownedCategoryBreakdown.filter { it.amountPaise > 0L }
+        if (activeCats.isNotEmpty()) {
+            appendLine()
+            appendLine("OWNED CATEGORY SPENDING:")
+            activeCats.forEach { cat ->
+                appendLine("- ${cat.labelEn}: ${currencyFormat.format(cat.amountRupees)} (${String.format(Locale.US, "%.1f", cat.percentageOfTotal)}%)")
+            }
+        }
+        if (pnl.workerEarningsBreakdown.isNotEmpty()) {
+            appendLine()
+            appendLine("WORKER / LABOUR EARNINGS (ALL FARMS):")
+            pnl.workerEarningsBreakdown.forEach { w ->
+                appendLine("- ${w.workerName} (${w.workerTypeLabelEn}): Owned ${currencyFormat.format(w.ownedFarmsEarnedRupees)} + Batai ${currencyFormat.format(w.bataiFarmsEarnedRupees)} = Total ${currencyFormat.format(w.totalEarnedRupees)} | Paid ${currencyFormat.format(w.amountPaidRupees)} | Due ${currencyFormat.format(w.balanceDueRupees)}")
+            }
+        }
         if (pnl.bataiSummaries.isNotEmpty()) {
             appendLine()
-            appendLine("BATAI SETTLEMENTS:")
+            appendLine("BATAI PROFIT & STOCK SALE SETTLEMENTS:")
             pnl.bataiSummaries.forEach { bat ->
                 appendLine("Partner: ${bat.partnerName} (${bat.farmName})")
-                appendLine(bat.settlementNoteEn)
+                appendLine("  Section A Net Crop Profit: ${currencyFormat.format(bat.partnerNetCropProfitRupees)} | Combined Profit (incl. Family Labour): ${currencyFormat.format(bat.partnerTotalCombinedProfitRupees)}")
+                val payDir = if (bat.finalStockSaleSettlementPayableToPartnerPaise >= 0L) "Owner Pays Bataidar" else "Bataidar Owes Owner"
+                appendLine("  Section B Final Cash Settlement: $payDir ${currencyFormat.format(kotlin.math.abs(bat.finalStockSaleSettlementPayableToPartnerPaise) / 100.0)} (Advances: ${currencyFormat.format(bat.ownerAdvancesToPartnerRupees)})")
             }
         }
     }
