@@ -12,8 +12,11 @@ import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.ThemeMode
 import com.example.ui.i18n.getAppStrings
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.SetOptions
@@ -368,10 +371,29 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val email = UserPreferencesRepository.toPseudoEmail(phone)
                 val password = UserPreferencesRepository.toFirebasePassword(pin)
 
+                // Check if this mobile number is already registered before creating a duplicate account
+                @Suppress("DEPRECATION")
+                val existingMethods = runCatching {
+                    firebaseAuth.fetchSignInMethodsForEmail(email).await().signInMethods.orEmpty()
+                }.getOrDefault(emptyList())
+
+                if (existingMethods.isNotEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isAuthenticated = false,
+                            regPhoneErrorRes = R.string.err_phone_already_registered,
+                            errorMessageRes = R.string.err_phone_already_registered,
+                            errorMessage = null
+                        )
+                    }
+                    return@launch
+                }
+
                 val authResult = firebaseAuth.createUserWithEmailAndPassword(email, password).await()
                 val user = authResult.user ?: firebaseAuth.currentUser
                 val uid = user?.uid?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("Firebase Authentication did not return a valid user UID.")
+                    ?: throw IllegalStateException("Authentication did not return a valid account.")
 
                 repository.saveRegistration(
                     farmerName = name,
@@ -430,15 +452,40 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         Log.w(TAG, "Background user profile sync failed: ${e.message}")
                     }
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Firebase registration failed for $phone", e)
+            } catch (e: FirebaseAuthUserCollisionException) {
+                Log.w(TAG, "Duplicate mobile registration blocked for $phone", e)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isAuthenticated = false,
-                        errorMessageRes = null,
-                        errorMessage = formatAuthError(e, "Firebase registration failed.")
+                        regPhoneErrorRes = R.string.err_phone_already_registered,
+                        errorMessageRes = R.string.err_phone_already_registered,
+                        errorMessage = null
                     )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Firebase registration failed for $phone", e)
+                val isDuplicate = (e as? FirebaseAuthException)?.errorCode == "ERROR_EMAIL_ALREADY_IN_USE" ||
+                    e.message?.contains("already in use", ignoreCase = true) == true
+                if (isDuplicate) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isAuthenticated = false,
+                            regPhoneErrorRes = R.string.err_phone_already_registered,
+                            errorMessageRes = R.string.err_phone_already_registered,
+                            errorMessage = null
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isAuthenticated = false,
+                            errorMessageRes = null,
+                            errorMessage = formatAuthError(e, isLogin = false)
+                        )
+                    }
                 }
             }
         }
@@ -591,6 +638,40 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         Log.w(TAG, "Background Firestore profile sync after login failed: ${e.message}")
                     }
                 }
+            } catch (e: FirebaseAuthInvalidUserException) {
+                Log.w(TAG, "Login failed — unregistered mobile number: $phone", e)
+                val isMr = _uiState.value.language == AppLanguage.MARATHI
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isAuthenticated = false,
+                        loginPinInput = "",
+                        loginPinErrorRes = null,
+                        errorMessageRes = null,
+                        errorMessage = if (isMr) {
+                            "या मोबाईल नंबरवर कोणतेही खाते आढळले नाही. कृपया नवीन खाते तयार करा."
+                        } else {
+                            "No account found with this mobile number. Please create an account."
+                        }
+                    )
+                }
+            } catch (e: FirebaseAuthInvalidCredentialsException) {
+                Log.w(TAG, "Login failed — invalid credentials for $phone", e)
+                val isMr = _uiState.value.language == AppLanguage.MARATHI
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isAuthenticated = false,
+                        loginPinInput = "",
+                        loginPinErrorRes = null,
+                        errorMessageRes = null,
+                        errorMessage = if (isMr) {
+                            "चुकीचा मोबाईल नंबर किंवा ६-अंकी पिन. कृपया तपासा आणि पुन्हा प्रयत्न करा."
+                        } else {
+                            "Incorrect mobile number or 6-digit PIN. Please check and try again."
+                        }
+                    )
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase login failed for $phone", e)
                 _uiState.update {
@@ -600,7 +681,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         loginPinInput = "",
                         loginPinErrorRes = null,
                         errorMessageRes = null,
-                        errorMessage = formatAuthError(e, "Firebase sign-in failed.")
+                        errorMessage = formatAuthError(e, isLogin = true)
                     )
                 }
             }
@@ -738,12 +819,122 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun formatAuthError(e: Exception, fallback: String): String {
-        val keyPrefix = runCatching {
-            FirebaseApp.getInstance().options.apiKey.take(10)
-        }.getOrDefault("none")
-        val baseMsg = e.localizedMessage ?: e.message ?: fallback
-        return "$baseMsg [Key prefix: $keyPrefix...]"
+    /**
+     * Updates the signed-in farmer's profile (Full Name, Mobile Number, Village)
+     * in Firestore `/users/{uid}`, local `UserPreferencesRepository`, and Firebase Auth displayName.
+     */
+    fun updateUserProfile(
+        farmerName: String,
+        phoneNumber: String,
+        village: String = _uiState.value.registeredVillage,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        val trimmedName = farmerName.trim()
+        val digitsPhone = phoneNumber.filter { it.isDigit() }.takeLast(10)
+        val trimmedVillage = village.trim()
+        val isMr = _uiState.value.language == AppLanguage.MARATHI
+
+        if (trimmedName.isBlank()) {
+            onResult(false, if (isMr) "कृपया तुमचे पूर्ण नाव प्रविष्ट करा." else "Please enter your full name.")
+            return
+        }
+        if (digitsPhone.length != 10) {
+            onResult(false, if (isMr) "कृपया वैध १०-अंकी मोबाईल नंबर प्रविष्ट करा." else "Please enter a valid 10-digit mobile number.")
+            return
+        }
+
+        val currentUser = runCatching { firebaseAuth.currentUser }.getOrNull()
+        val uid = currentUser?.uid?.takeIf { it.isNotBlank() } ?: repository.resolveEffectiveUid()
+
+        viewModelScope.launch {
+            try {
+                repository.updateUserProfile(
+                    userId = uid,
+                    farmerName = trimmedName,
+                    phoneNumber = digitsPhone,
+                    village = trimmedVillage
+                )
+
+                currentUser?.let { user ->
+                    runCatching {
+                        val updates = UserProfileChangeRequest.Builder()
+                            .setDisplayName(trimmedName)
+                            .build()
+                        user.updateProfile(updates).await()
+                    }
+                }
+
+                _uiState.update {
+                    it.copy(
+                        registeredFarmerName = trimmedName,
+                        registeredPhone = digitsPhone,
+                        registeredVillage = trimmedVillage,
+                        loginPhoneInput = digitsPhone
+                    )
+                }
+
+                val loginEmailPhone = currentUser?.email
+                    ?.substringBefore("@")
+                    ?.filter { it.isDigit() }
+                    ?.takeLast(10)
+                    .orEmpty()
+                val note = if (loginEmailPhone.isNotBlank() && loginEmailPhone != digitsPhone) {
+                    if (isMr) {
+                        "प्रोफाइल जतन झाले. लॉगिनसाठी नोंदणीकृत नंबर +91 $loginEmailPhone हाच राहील."
+                    } else {
+                        "Profile saved. Your sign-in mobile remains +91 $loginEmailPhone."
+                    }
+                } else {
+                    if (isMr) "प्रोफाइल यशस्वीरित्या अद्यतनित झाले." else "Profile updated successfully."
+                }
+                onResult(true, note)
+            } catch (e: Exception) {
+                Log.e(TAG, "Profile update failed", e)
+                onResult(
+                    false,
+                    if (isMr) "प्रोफाइल जतन करताना त्रुटी आली. पुन्हा प्रयत्न करा."
+                    else "Could not save profile changes. Please try again."
+                )
+            }
+        }
+    }
+
+    private fun formatAuthError(e: Exception, isLogin: Boolean): String {
+        val isMr = _uiState.value.language == AppLanguage.MARATHI
+        val code = (e as? FirebaseAuthException)?.errorCode.orEmpty()
+        return when {
+            e is FirebaseAuthInvalidUserException || code == "ERROR_USER_NOT_FOUND" -> {
+                if (isMr) "या मोबाईल नंबरवर कोणतेही खाते आढळले नाही. कृपया नवीन खाते तयार करा."
+                else "No account found with this mobile number. Please create an account."
+            }
+            e is FirebaseAuthInvalidCredentialsException ||
+                code == "ERROR_WRONG_PASSWORD" ||
+                code == "ERROR_INVALID_CREDENTIAL" -> {
+                if (isMr) "चुकीचा मोबाईल नंबर किंवा ६-अंकी पिन. कृपया तपासा आणि पुन्हा प्रयत्न करा."
+                else "Incorrect mobile number or 6-digit PIN. Please check and try again."
+            }
+            e is FirebaseAuthUserCollisionException || code == "ERROR_EMAIL_ALREADY_IN_USE" -> {
+                if (isMr) "हा मोबाईल नंबर आधीच नोंदणीकृत आहे. कृपया लॉगिन करा."
+                else "This mobile number is already registered. Please sign in instead."
+            }
+            code == "ERROR_NETWORK_REQUEST_FAILED" ||
+                e.message?.contains("network", ignoreCase = true) == true -> {
+                if (isMr) "इंटरनेट कनेक्शन तपासा आणि पुन्हा प्रयत्न करा."
+                else "Please check your internet connection and try again."
+            }
+            code == "ERROR_TOO_MANY_REQUESTS" -> {
+                if (isMr) "अनेक वेळा प्रयत्न झाले आहेत. कृपया काही वेळाने पुन्हा प्रयत्न करा."
+                else "Too many attempts. Please wait a moment and try again."
+            }
+            isLogin -> {
+                if (isMr) "लॉगिन अयशस्वी झाले. कृपया तुमचा मोबाईल नंबर आणि पिन तपासा."
+                else "Sign-in failed. Please check your mobile number and 6-digit PIN."
+            }
+            else -> {
+                if (isMr) "खाते तयार करताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा."
+                else "Could not create your account. Please try again."
+            }
+        }
     }
 
     companion object {

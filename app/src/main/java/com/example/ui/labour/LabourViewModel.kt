@@ -84,6 +84,7 @@ data class AttendanceFormState(
     val notes: String = "",
     @StringRes val workerErrorRes: Int? = null,
     @StringRes val rateErrorRes: Int? = null,
+    val cropLockError: String? = null,
     @StringRes val successMessageRes: Int? = null
 )
 
@@ -615,6 +616,14 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
             ?: uiState.value.agreements.firstOrNull { it.partnerId == partner?.id }
 
         val selectedCrop = uiState.value.activeCrops.firstOrNull { it.id == form.selectedCropId || it.cropId == form.selectedCropId }
+        if (selectedCrop != null && selectedCrop.isCompletedOrLocked) {
+            _attendanceForm.update {
+                it.copy(
+                    cropLockError = "Crop '${selectedCrop.cropName}' is Completed & Locked. Reopen the session from Crop Details before logging labour."
+                )
+            }
+            return
+        }
         val selectedFarm = farm ?: uiState.value.farms.firstOrNull { it.id == selectedCrop?.farmId }
 
         viewModelScope.launch {
@@ -692,7 +701,8 @@ class LabourViewModel(application: Application) : AndroidViewModel(application) 
                         newFamilyMemberPhone = "",
                         successMessageRes = R.string.msg_attendance_saved,
                         workerErrorRes = null,
-                        rateErrorRes = null
+                        rateErrorRes = null,
+                        cropLockError = null
                     )
                 }
             } catch (_: Exception) {}

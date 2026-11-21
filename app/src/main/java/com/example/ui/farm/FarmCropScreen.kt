@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
@@ -3477,58 +3479,113 @@ fun SessionsListView(
                             } else {
                                 0L
                             }
+                            val isCropLocked = crop.isCompletedOrLocked
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isCropLocked) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+                                    else MaterialTheme.colorScheme.outline
+                                ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        modifier = Modifier.weight(1f)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Text(crop.cropName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                            StatusBadge(
-                                                text = crop.status,
-                                                status = when (crop.status.uppercase()) {
-                                                    "ACTIVE" -> BadgeStatus.SUCCESS
-                                                    "COMPLETED", "HARVESTED" -> BadgeStatus.INFO
-                                                    else -> BadgeStatus.WARNING
-                                                }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(crop.cropName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                                StatusBadge(
+                                                    text = if (isCropLocked) {
+                                                        if (isMarathi) "पूर्ण / लॉक" else "COMPLETED / LOCKED"
+                                                    } else crop.status,
+                                                    status = when {
+                                                        isCropLocked -> BadgeStatus.WARNING
+                                                        crop.status.uppercase() == "ACTIVE" -> BadgeStatus.SUCCESS
+                                                        crop.status.uppercase() in setOf("COMPLETED", "HARVESTED") -> BadgeStatus.INFO
+                                                        else -> BadgeStatus.WARNING
+                                                    }
+                                                )
+                                            }
+                                            if (crop.variety.isNotBlank()) {
+                                                Text("Variety: ${crop.variety}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Text(
+                                                "Sown: ${formatSafeDate(crop.sowingDateMillis, dateFormat)} • Harvest: ${formatSafeDate(effectiveHarvestMillis, dateFormat)} (${crop.expectedDurationDays}d)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        if (crop.variety.isNotBlank()) {
-                                            Text("Variety: ${crop.variety}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "${crop.allocatedArea} ${crop.unit}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            if (!isCropLocked) {
+                                                IconButton(onClick = { onEditCropClick(crop) }) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "Edit Crop", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                                }
+                                                IconButton(onClick = { onDeleteCropClick(crop) }) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "Delete Crop", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                                }
+                                            } else {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = "Locked",
+                                                    tint = MaterialTheme.colorScheme.tertiary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
-                                        Text(
-                                            "Sown: ${formatSafeDate(crop.sowingDateMillis, dateFormat)} • Harvest: ${formatSafeDate(effectiveHarvestMillis, dateFormat)} (${crop.expectedDurationDays}d)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "${crop.allocatedArea} ${crop.unit}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        IconButton(onClick = { onEditCropClick(crop) }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit Crop", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                        }
-                                        IconButton(onClick = { onDeleteCropClick(crop) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete Crop", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+
+                                    if (isCropLocked) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (isMarathi) "संपादन, खर्च व काढणीसाठी लॉक आहे" else "Locked from edits, expenses & harvests",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedButton(
+                                                onClick = { viewModel.reopenCropSession(crop) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.testTag("farm_reopen_crop_session_${crop.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.LockOpen,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (isMarathi) "सत्र पुन्हा सुरू करा" else "Reopen Session",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
                                     }
                                 }

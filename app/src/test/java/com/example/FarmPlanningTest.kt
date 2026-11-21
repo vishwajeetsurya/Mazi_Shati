@@ -250,5 +250,28 @@ class FarmPlanningTest {
         assertEquals(1, allPlans["plot_2"]?.extraIntercrops?.size)
         assertEquals("Maize (Corn)", allPlans["plot_2"]?.extraIntercrops?.first()?.cropName)
     }
+
+    @Test
+    fun `test session crop completed and locked lifecycle flags`() {
+        val activeCrop = SessionCrop(
+            id = "crop_active",
+            sessionId = "sess_1",
+            farmId = "farm_1",
+            cropName = "Soybean",
+            status = CropStatus.GROWING.name,
+            isLocked = false
+        )
+        assertFalse(activeCrop.isCompletedOrLocked)
+
+        val lockedCrop = activeCrop.copy(status = CropStatus.COMPLETED.name, isLocked = true)
+        assertTrue(lockedCrop.isCompletedOrLocked)
+
+        val completedOnlyCrop = activeCrop.copy(status = CropStatus.COMPLETED.name, isLocked = false)
+        assertTrue(completedOnlyCrop.isCompletedOrLocked)
+
+        val reopenedCrop = lockedCrop.copy(status = CropStatus.GROWING.name, isLocked = false)
+        assertFalse(reopenedCrop.isCompletedOrLocked)
+        assertEquals(CropStatus.COMPLETED, CropStatus.fromString("COMPLETED"))
+    }
 }
 

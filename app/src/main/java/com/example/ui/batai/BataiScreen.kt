@@ -60,6 +60,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1179,7 +1180,14 @@ fun Step3AssignmentScope(
     onSetScope: (AssignmentScope) -> Unit,
     onTogglePlot: (String) -> Unit
 ) {
-    val farmPlots = state.farmPlotsMap[flow.selectedFarmId] ?: emptyList()
+    val farmPlots = state.farmPlotsMap[flow.selectedFarmId].orEmpty().filter { !it.isArchived }
+    val hasPlots = farmPlots.isNotEmpty()
+
+    LaunchedEffect(flow.selectedFarmId, hasPlots) {
+        if (!hasPlots && flow.scope != AssignmentScope.ENTIRE_FARM) {
+            onSetScope(AssignmentScope.ENTIRE_FARM)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1190,21 +1198,33 @@ fun Step3AssignmentScope(
         NumberedFormSection(
             number = 3,
             title = if (isMarathi) "बटाई कराराची व्याप्ती" else "Assignment Scope",
-            description = if (isMarathi) "बटाईदाराला संपूर्ण शेत द्यायचे आहे की काही निवडक प्लॉट?" else "Assign partner to the entire farm or selected plots."
+            description = if (hasPlots) {
+                if (isMarathi) "बटाईदाराला संपूर्ण शेत द्यायचे आहे की काही निवडक प्लॉट?" else "Assign partner to the entire farm or selected plots."
+            } else {
+                if (isMarathi) "या शेतात स्वतंत्र प्लॉट नसल्याने संपूर्ण शेत बटाईदाराला नेमले जाईल." else "This farm has no separate plots, so the entire farm will be assigned."
+            }
         ) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSetScope(AssignmentScope.ENTIRE_FARM) },
+                    .clickable { onSetScope(AssignmentScope.ENTIRE_FARM) }
+                    .testTag("batai_scope_entire_farm"),
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (flow.scope == AssignmentScope.ENTIRE_FARM) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface
+                    containerColor = if (flow.scope == AssignmentScope.ENTIRE_FARM || !hasPlots) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
                 ),
-                border = BorderStroke(if (flow.scope == AssignmentScope.ENTIRE_FARM) 1.5.dp else 1.dp, if (flow.scope == AssignmentScope.ENTIRE_FARM) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                border = BorderStroke(
+                    if (flow.scope == AssignmentScope.ENTIRE_FARM || !hasPlots) 1.5.dp else 1.dp,
+                    if (flow.scope == AssignmentScope.ENTIRE_FARM || !hasPlots) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                )
             ) {
                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(
-                        selected = flow.scope == AssignmentScope.ENTIRE_FARM,
+                        selected = flow.scope == AssignmentScope.ENTIRE_FARM || !hasPlots,
                         onClick = { onSetScope(AssignmentScope.ENTIRE_FARM) }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1215,7 +1235,7 @@ fun Step3AssignmentScope(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (isMarathi) "शेतातील सर्व गट व पिकांसाठी हा बटाईदार व्यवस्थापक असेल." else "Bataidar manages all plots and sessions across the farm.",
+                            text = if (isMarathi) "शेतातील सर्व पिके व हंगामासाठी हा बटाईदार व्यवस्थापक असेल." else "Bataidar manages all crops and sessions across the entire farm.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1223,53 +1243,55 @@ fun Step3AssignmentScope(
                 }
             }
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSetScope(AssignmentScope.SELECTED_PLOTS) },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (flow.scope == AssignmentScope.SELECTED_PLOTS) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface
-                ),
-                border = BorderStroke(if (flow.scope == AssignmentScope.SELECTED_PLOTS) 1.5.dp else 1.dp, if (flow.scope == AssignmentScope.SELECTED_PLOTS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = flow.scope == AssignmentScope.SELECTED_PLOTS,
-                            onClick = { onSetScope(AssignmentScope.SELECTED_PLOTS) }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
+            if (hasPlots) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSetScope(AssignmentScope.SELECTED_PLOTS) }
+                        .testTag("batai_scope_selected_plots"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (flow.scope == AssignmentScope.SELECTED_PLOTS) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    border = BorderStroke(
+                        if (flow.scope == AssignmentScope.SELECTED_PLOTS) 1.5.dp else 1.dp,
+                        if (flow.scope == AssignmentScope.SELECTED_PLOTS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = flow.scope == AssignmentScope.SELECTED_PLOTS,
+                                onClick = { onSetScope(AssignmentScope.SELECTED_PLOTS) }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (isMarathi) "निवडक प्लॉट / गट (Selected Plots)" else "Selected Plots Only",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isMarathi) "फक्त निवडलेल्या प्लॉटपुरताच बटाई करार लागू राहील." else "Batai agreement is limited to chosen plots only.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (flow.scope == AssignmentScope.SELECTED_PLOTS) {
+                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = if (isMarathi) "निवडक प्लॉट / गट (Selected Plots)" else "Selected Plots Only",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = if (isMarathi) "लागू असलेले प्लॉट निवडा:" else "Select applicable plots:",
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = if (isMarathi) "फक्त निवडलेल्या प्लॉटपुरताच बटाई करार लागू राहील." else "Batai agreement is limited to chosen plots only.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                    if (flow.scope == AssignmentScope.SELECTED_PLOTS) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = if (isMarathi) "लागू असलेले प्लॉट निवडा:" else "Check applicable plots:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        if (farmPlots.isEmpty()) {
-                            Text(
-                                text = if (isMarathi) "या शेतात कोणतेही प्लॉट जोडलेले नाहीत." else "No plots configured on this farm.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        } else {
                             farmPlots.forEach { plot ->
                                 val isChecked = flow.selectedPlotIds.contains(plot.id)
                                 Row(

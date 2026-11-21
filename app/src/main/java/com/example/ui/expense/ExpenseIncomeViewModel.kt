@@ -431,7 +431,10 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
             .onEach { crops ->
                 _sessionCropsFlow.value = crops
                 if (_formState.value.selectedCropIds.isEmpty() && crops.isNotEmpty()) {
-                    _formState.update { it.copy(selectedCropIds = crops.map { c -> c.id }.toSet()) }
+                    val activeCropIds = crops.filter { !it.isCompletedOrLocked }.map { c -> c.id }.toSet()
+                    if (activeCropIds.isNotEmpty()) {
+                        _formState.update { it.copy(selectedCropIds = activeCropIds) }
+                    }
                 }
             }
             .catch { e -> Log.e("ExpenseViewModel", "Error loading session crops", e) }
@@ -638,10 +641,27 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    private fun formatAutoCalculatedRupees(paise: Long): String {
+        if (paise <= 0L) return ""
+        return if (paise % 100L == 0L) {
+            (paise / 100L).toString()
+        } else {
+            String.format(java.util.Locale.US, "%.2f", paise / 100.0)
+        }
+    }
+
     fun onFormSelectInventoryItem(itemId: String?) {
-        _formState.update {
-            it.copy(
+        val selectedItem = _inventoryItemsFlow.value.firstOrNull { it.id == itemId }
+        _formState.update { current ->
+            val qty = current.inventoryQuantityUsedDouble
+            val autoAmount = if (selectedItem != null && qty > 0.0 && selectedItem.unitPricePaise > 0L) {
+                formatAutoCalculatedRupees((qty * selectedItem.unitPricePaise).roundToLong())
+            } else {
+                current.amountRupees
+            }
+            current.copy(
                 selectedInventoryItemId = itemId,
+                amountRupees = autoAmount,
                 validationError = null
             )
         }
@@ -649,7 +669,20 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
 
     fun onFormInventoryQtyChange(qty: String) {
         val filtered = qty.filter { it.isDigit() || it == '.' }
-        _formState.update { it.copy(inventoryQuantityUsed = filtered, validationError = null) }
+        val parsedQty = filtered.toDoubleOrNull() ?: 0.0
+        _formState.update { current ->
+            val selectedItem = _inventoryItemsFlow.value.firstOrNull { it.id == current.selectedInventoryItemId }
+            val autoAmount = if (selectedItem != null && parsedQty > 0.0 && selectedItem.unitPricePaise > 0L) {
+                formatAutoCalculatedRupees((parsedQty * selectedItem.unitPricePaise).roundToLong())
+            } else {
+                current.amountRupees
+            }
+            current.copy(
+                inventoryQuantityUsed = filtered,
+                amountRupees = autoAmount,
+                validationError = null
+            )
+        }
     }
 
     fun onFormInvoiceSelected(uri: Uri) {
@@ -813,6 +846,13 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onFormCropToggle(cropId: String) {
+        val crop = _sessionCropsFlow.value.firstOrNull { it.id == cropId || it.cropId == cropId }
+        if (crop != null && crop.isCompletedOrLocked) {
+            _formState.update {
+                it.copy(validationError = "${crop.cropName} is completed and locked. Reopen the session to add expenses.")
+            }
+            return
+        }
         _formState.update { current ->
             val set = current.selectedCropIds.toMutableSet()
             if (current.cropApplicability == CropApplicability.SPECIFIC_CROP) {
@@ -1047,6 +1087,24 @@ class ExpenseIncomeViewModel(application: Application) : AndroidViewModel(applic
         }
         if (form.category == ExpenseCategory.CUSTOM && form.customCategoryName.trim().isBlank()) {
             _formState.update { it.copy(validationError = "Please enter a custom activity category name.") }
+            return
+        }
+
+        // Guard: Prevent logging expenses against completed/locked crop sessions
+        val targetedSessionCrops = if (form.selectedCropIds.isNotEmpty()) {
+            _sessionCropsFlow.value.filter { form.selectedCropIds.contains(it.id) || form.selectedCropIds.contains(it.cropId) }
+        } else if (!form.selectedSessionId.isNullOrBlank()) {
+            _sessionCropsFlow.value
+        } else {
+            emptyList()
+        }
+        val lockedCrop = targetedSessionCrops.firstOrNull { it.isCompletedOrLocked }
+        if (lockedCrop != null) {
+            _formState.update {
+                it.copy(
+                    validationError = "Crop '${lockedCrop.cropName}' is Completed & Locked. Reopen the session from Crop Details before adding expenses."
+                )
+            }
             return
         }
 

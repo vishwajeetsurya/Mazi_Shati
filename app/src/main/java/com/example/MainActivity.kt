@@ -37,40 +37,49 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Agriculture
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,7 +110,6 @@ import com.example.ui.components.StandardTonalCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.dashboard.DashboardViewModel
-import com.example.ui.debug.DebugInfoScreen
 import com.example.ui.expense.ExpenseIncomeScreen
 import com.example.ui.expense.ExpenseIncomeViewModel
 import com.example.ui.farm.FarmCropScreen
@@ -124,9 +132,15 @@ import com.example.ui.organizer.FarmOrganizerScreen
 import com.example.ui.organizer.FarmOrganizerViewModel
 import com.example.ui.report.FinancialReportScreen
 import com.example.ui.report.FinancialReportViewModel
+import com.example.ui.theme.EmeraldBackground
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldMintAccent
+import com.example.ui.theme.EmeraldOnMint
+import com.example.ui.theme.EmeraldOutline
+import com.example.ui.theme.EmeraldPrimaryText
+import com.example.ui.theme.EmeraldSecondaryText
+import com.example.ui.theme.EmeraldSurface
 import com.example.ui.theme.KrishiMitraTheme
-import com.example.ui.theme.Krushi100
-import com.example.ui.theme.Krushi800
 import com.example.ui.theme.PastelAmberBgDark
 import com.example.ui.theme.PastelAmberBgLight
 import com.example.ui.theme.PastelAmberIconDark
@@ -151,6 +165,10 @@ import com.example.ui.theme.PastelTealBgDark
 import com.example.ui.theme.PastelTealBgLight
 import com.example.ui.theme.PastelTealIconDark
 import com.example.ui.theme.PastelTealIconLight
+import com.example.ui.theme.StatusErrorTextDark
+import com.example.ui.theme.StatusSuccessBgDark
+import com.example.ui.theme.StatusSuccessBorderDark
+import com.example.ui.theme.StatusSuccessTextDark
 import java.util.Locale
 
 object AppRoutes {
@@ -166,7 +184,6 @@ object AppRoutes {
     const val FARM_ORGANIZER = "farm_organizer"
     const val FARM_DOCUMENTS = "farm_documents"
     const val FARM_ACTIVITY_TEMPLATES = "farm_activity_templates"
-    const val DEBUG_INFO = "debug_info"
     const val MORE = "more"
 }
 
@@ -448,9 +465,6 @@ class MainActivity : ComponentActivity() {
                                         onNavigateToDocuments = {
                                             navController.navigate(AppRoutes.FARM_DOCUMENTS) { launchSingleTop = true }
                                         },
-                                        onNavigateToDebugInfo = {
-                                            navController.navigate(AppRoutes.DEBUG_INFO) { launchSingleTop = true }
-                                        },
                                         onSyncClick = dashboardViewModel::syncToFirestore,
                                         onToggleLanguage = authViewModel::toggleLanguage,
                                         onSetThemeMode = authViewModel::setThemeMode
@@ -554,13 +568,6 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                composable(AppRoutes.DEBUG_INFO) {
-                                    DebugInfoScreen(
-                                        authState = authUiState,
-                                        onBackClick = { navController.popBackStack() }
-                                    )
-                                }
-
                                 composable(AppRoutes.MORE) {
                                     MoreToolsScreen(
                                         authState = authUiState,
@@ -569,7 +576,9 @@ class MainActivity : ComponentActivity() {
                                             navController.navigate(route) { launchSingleTop = true }
                                         },
                                         onToggleLanguage = authViewModel::toggleLanguage,
-                                        onSetThemeMode = authViewModel::setThemeMode,
+                                        onUpdateProfile = { name, phone, village, onResult ->
+                                            authViewModel.updateUserProfile(name, phone, village, onResult)
+                                        },
                                         onLogout = authViewModel::logout
                                     )
                                 }
@@ -599,59 +608,23 @@ private fun MoreToolsScreen(
     isDark: Boolean,
     onNavigate: (String) -> Unit,
     onToggleLanguage: (AppLanguage) -> Unit,
-    onSetThemeMode: (ThemeMode) -> Unit,
+    onUpdateProfile: (String, String, String, (Boolean, String?) -> Unit) -> Unit,
     onLogout: () -> Unit
 ) {
     val isMarathi = authState.language == AppLanguage.MARATHI
     val strings = authState.strings
     val farmerName = authState.registeredFarmerName.ifBlank { if (isMarathi) "शेतकरी मित्र" else "Farmer" }
-    val phone = authState.registeredPhone.ifBlank { "9876543210" }
+    val phone = authState.registeredPhone.ifBlank { "-" }
     val village = authState.registeredVillage.trim()
+
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirmDialog by remember { mutableStateOf(false) }
+    var profileBannerMessage by remember { mutableStateOf<String?>(null) }
 
     val modules = listOf(
         MoreMenuOption(
-            route = AppRoutes.FARM_ORGANIZER,
-            title = if (isMarathi) "शेती आयोजक (स्मरणपत्रे व नोंदी)" else "Farm Organizer & Reminders",
-            subtitle = if (isMarathi) "कृती स्मरणपत्रे, देणे-घेणे आणि नोंदी" else "Activity calendar, Give & Take, and field notes",
-            icon = Icons.Default.Event,
-            iconBgLight = PastelSkyBgLight,
-            iconTintLight = PastelSkyIconLight,
-            iconBgDark = PastelSkyBgDark,
-            iconTintDark = PastelSkyIconDark
-        ),
-        MoreMenuOption(
-            route = AppRoutes.FARM_DOCUMENTS,
-            title = if (isMarathi) "शेतीची कागदपत्रे" else "Farm Documents Vault",
-            subtitle = if (isMarathi) "७/१२ उतारा, करार आणि बिले जतन करा" else "Store land records, agreements & invoices",
-            icon = Icons.Default.Folder,
-            iconBgLight = PastelAmberBgLight,
-            iconTintLight = PastelAmberIconLight,
-            iconBgDark = PastelAmberBgDark,
-            iconTintDark = PastelAmberIconDark
-        ),
-        MoreMenuOption(
-            route = AppRoutes.FARM_CROP,
-            title = strings.activeCrops,
-            subtitle = if (isMarathi) "शेत, प्लॉट आणि हंगामी पिके" else "Farms, plots & crop sessions",
-            icon = Icons.Default.Eco,
-            iconBgLight = Krushi100,
-            iconTintLight = Krushi800,
-            iconBgDark = Krushi800,
-            iconTintDark = Krushi100
-        ),
-        MoreMenuOption(
-            route = AppRoutes.EXPENSE_INCOME,
-            title = strings.sharedAgreements,
-            subtitle = if (isMarathi) "शेती खर्च आणि बटाई वाटणी" else "Farm expenses & responsibility split",
-            icon = Icons.Default.AccountBalance,
-            iconBgLight = PastelAmberBgLight,
-            iconTintLight = PastelAmberIconLight,
-            iconBgDark = PastelAmberBgDark,
-            iconTintDark = PastelAmberIconDark
-        ),
-        MoreMenuOption(
             route = AppRoutes.INVENTORY,
-            title = strings.inventoryStock,
+            title = if (isMarathi) "साठा व्यवस्थापन" else "Inventory & Stock",
             subtitle = if (isMarathi) "बियाणे, खते आणि औषधे साठा" else "Seeds, fertilizers & stock usage",
             icon = Icons.Default.Inventory,
             iconBgLight = PastelEmeraldBgLight,
@@ -660,19 +633,9 @@ private fun MoreToolsScreen(
             iconTintDark = PastelEmeraldIconDark
         ),
         MoreMenuOption(
-            route = AppRoutes.IRRIGATION,
-            title = strings.irrigationSchedules,
-            subtitle = if (isMarathi) "पाणी पाळी आणि सिंचन नोंदी" else "Irrigation logs & duration tracking",
-            icon = Icons.Default.WaterDrop,
-            iconBgLight = PastelSkyBgLight,
-            iconTintLight = PastelSkyIconLight,
-            iconBgDark = PastelSkyBgDark,
-            iconTintDark = PastelSkyIconDark
-        ),
-        MoreMenuOption(
             route = AppRoutes.LABOUR,
-            title = strings.labourAttendance,
-            subtitle = if (isMarathi) "कामगार हजेरी आणि पगार" else "Workers, daily attendance & payouts",
+            title = if (isMarathi) "कामगार व्यवस्थापन" else "Labour Management",
+            subtitle = if (isMarathi) "कामगार हजेरी, उचल आणि पगार" else "Workers, daily attendance & payouts",
             icon = Icons.Default.Groups,
             iconBgLight = PastelPurpleBgLight,
             iconTintLight = PastelPurpleIconLight,
@@ -680,8 +643,18 @@ private fun MoreToolsScreen(
             iconTintDark = PastelPurpleIconDark
         ),
         MoreMenuOption(
+            route = AppRoutes.IRRIGATION,
+            title = if (isMarathi) "सिंचन नोंदी" else "Irrigation Log",
+            subtitle = if (isMarathi) "पाणी पाळी आणि वेळ नोंद" else "Watering logs & duration tracking",
+            icon = Icons.Default.WaterDrop,
+            iconBgLight = PastelSkyBgLight,
+            iconTintLight = PastelSkyIconLight,
+            iconBgDark = PastelSkyBgDark,
+            iconTintDark = PastelSkyIconDark
+        ),
+        MoreMenuOption(
             route = AppRoutes.HARVEST_SALES,
-            title = strings.harvestSaleTitle,
+            title = if (isMarathi) "काढणी व विक्री" else "Harvest & Sales",
             subtitle = if (isMarathi) "काढणी, लॉट आणि व्यापारी विक्री" else "Harvest rounds, lots & buyer sales",
             icon = Icons.Default.Agriculture,
             iconBgLight = PastelTealBgLight,
@@ -690,33 +663,43 @@ private fun MoreToolsScreen(
             iconTintDark = PastelTealIconDark
         ),
         MoreMenuOption(
+            route = AppRoutes.FARM_ORGANIZER,
+            title = if (isMarathi) "शेती आयोजक व स्मरणपत्रे" else "Farm Organizer & Reminders",
+            subtitle = if (isMarathi) "कृती स्मरणपत्रे, देणे-घेणे आणि नोंदी" else "Activity calendar, Give & Take & notes",
+            icon = Icons.Default.Event,
+            iconBgLight = PastelSkyBgLight,
+            iconTintLight = PastelSkyIconLight,
+            iconBgDark = PastelSkyBgDark,
+            iconTintDark = PastelSkyIconDark
+        ),
+        MoreMenuOption(
+            route = AppRoutes.FARM_DOCUMENTS,
+            title = if (isMarathi) "शेतीची कागदपत्रे" else "Field Documents Vault",
+            subtitle = if (isMarathi) "७/१२ उतारा, करार आणि बिले" else "Land records, agreements & bills",
+            icon = Icons.Default.Folder,
+            iconBgLight = PastelAmberBgLight,
+            iconTintLight = PastelAmberIconLight,
+            iconBgDark = PastelAmberBgDark,
+            iconTintDark = PastelAmberIconDark
+        ),
+        MoreMenuOption(
             route = AppRoutes.FINANCIAL_REPORTS,
-            title = strings.pdfReports,
-            subtitle = if (isMarathi) "पीकनिहाय नफा-तोटा आणि PDF अहवाल" else "Financial analytics, settlement & PDF export",
+            title = if (isMarathi) "हंगामी नफा-तोटा अहवाल" else "Season P&L Reports",
+            subtitle = if (isMarathi) "पीकनिहाय नफा-तोटा, बटाई हिशोब व PDF" else "Profit & loss, Batai settlement & PDF",
             icon = Icons.Default.PictureAsPdf,
             iconBgLight = PastelRoseBgLight,
             iconTintLight = PastelRoseIconLight,
             iconBgDark = PastelRoseBgDark,
             iconTintDark = PastelRoseIconDark
-        ),
-        MoreMenuOption(
-            route = AppRoutes.DEBUG_INFO,
-            title = if (isMarathi) "फायरबेस डीबग माहिती (Debug Info)" else "Firebase & APK Debug Info",
-            subtitle = if (isMarathi) "प्रोडक्शन प्रोजेक्ट ID, API Key पूर्वपद आणि Auth स्थिती" else "Verify Project ID, API Key prefix & Auth state",
-            icon = Icons.Default.BugReport,
-            iconBgLight = PastelEmeraldBgLight,
-            iconTintLight = PastelEmeraldIconLight,
-            iconBgDark = PastelEmeraldBgDark,
-            iconTintDark = PastelEmeraldIconDark
         )
     )
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = EmeraldBackground,
         topBar = {
             AppTopBar(
-                title = if (isMarathi) "प्रोफाइल आणि सेटिंग्ज" else "Profile & Settings",
-                subtitle = if (isMarathi) "खाते, देखावा, भाषा आणि सर्व विभाग" else "Account, appearance, language & farm tools"
+                title = if (isMarathi) "अधिक साधने आणि प्रोफाइल" else "More & Profile",
+                subtitle = if (isMarathi) "तुमचे खाते, भाषा आणि शेती साधने" else "Your profile, language & farm tools"
             )
         }
     ) { innerPadding ->
@@ -728,16 +711,55 @@ private fun MoreToolsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (!profileBannerMessage.isNullOrBlank()) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 600.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = StatusSuccessBgDark,
+                        border = BorderStroke(1.dp, StatusSuccessBorderDark)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = profileBannerMessage.orEmpty(),
+                                color = StatusSuccessTextDark,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { profileBannerMessage = null }) {
+                                Text(
+                                    text = if (isMarathi) "ठीक आहे" else "OK",
+                                    color = EmeraldMintAccent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // ================================================================
-            // PROFILE HEADER CARD (Section 4.10)
+            // TOP FARMER PROFILE CARD (Name, Phone, Edit Profile + Language Toggle)
             // ================================================================
             item {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = EmeraldSurface,
+                    border = BorderStroke(1.dp, EmeraldOutline)
                 ) {
-                    StandardTonalCard(
-                        modifier = Modifier.widthIn(max = 600.dp)
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -746,11 +768,13 @@ private fun MoreToolsScreen(
                         ) {
                             ProfileAvatar(
                                 name = farmerName,
-                                size = 58.dp
+                                size = 56.dp,
+                                containerColor = EmeraldContainer,
+                                contentColor = EmeraldMintAccent
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -760,108 +784,107 @@ private fun MoreToolsScreen(
                                         text = farmerName,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = EmeraldPrimaryText
                                     )
                                     StatusBadge(
-                                        text = if (isMarathi) "शेतमालक" else "Farm Owner",
+                                        text = if (isMarathi) "शेतमालक" else "Owner",
                                         status = BadgeStatus.SUCCESS,
                                         icon = Icons.Default.VerifiedUser
                                     )
                                 }
                                 Text(
-                                    text = if (village.isNotBlank()) "📞 +91 $phone • 📍 $village" else "📞 +91 $phone",
+                                    text = if (village.isNotBlank()) "+91 $phone • $village" else "+91 $phone",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = EmeraldSecondaryText
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            // ================================================================
-            // 01 — Visual Theme (Deep Emerald Fintech Dark)
-            // ================================================================
-            item {
-                NumberedFormSection(
-                    number = 1,
-                    title = if (isMarathi) "देखावा (Theme)" else "Visual Design System",
-                    description = if (isMarathi) "डीप एमराल्ड फिनटेक डार्क थीम सक्रिय आहे" else "Deep Emerald Fintech Dark palette active globally"
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isMarathi) "डीप एमराल्ड डार्क मोड" else "Deep Emerald Dark",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isMarathi) "शेती व हिशोबासाठी उच्च-कॉन्ट्रास्ट गडद देखावा" else "High-contrast dark emerald fintech styling",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        StatusBadge(
-                            text = if (isMarathi) "सक्रिय" else "Active",
-                            status = BadgeStatus.SUCCESS
-                        )
-                    }
-                }
-            }
-
-            // ================================================================
-            // 02 — Language (English / Marathi)
-            // ================================================================
-            item {
-                NumberedFormSection(
-                    number = 2,
-                    title = if (isMarathi) "भाषा (Language)" else "Language",
-                    description = if (isMarathi) "संपूर्ण ॲपची भाषा बदला" else "Select your preferred display language"
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val languages = listOf(
-                            AppLanguage.ENGLISH to "English",
-                            AppLanguage.MARATHI to "मराठी (Marathi)"
-                        )
-                        languages.forEach { (lang, label) ->
-                            val selected = authState.language == lang
                             Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onToggleLanguage(lang) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                )
+                                color = EmeraldContainer,
+                                border = BorderStroke(1.dp, EmeraldMintAccent.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showEditProfileDialog = true }
+                                    .testTag("more_edit_profile_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 14.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Language,
-                                        contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = if (isMarathi) "प्रोफाइल संपादित करा" else "Edit Profile",
+                                        tint = EmeraldMintAccent,
+                                        modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = if (isMarathi) "संपादन" else "Edit",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldMintAccent
                                     )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = EmeraldOutline)
+
+                        // Inline Language Toggle (EN | मराठी)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = null,
+                                    tint = EmeraldMintAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isMarathi) "ॲपची भाषा" else "App Language",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EmeraldPrimaryText
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = EmeraldBackground,
+                                border = BorderStroke(1.dp, EmeraldOutline)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf(
+                                        AppLanguage.ENGLISH to "EN",
+                                        AppLanguage.MARATHI to "मराठी"
+                                    ).forEach { (lang, label) ->
+                                        val selected = authState.language == lang
+                                        Surface(
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = if (selected) EmeraldMintAccent else Color.Transparent,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .clickable { onToggleLanguage(lang) }
+                                                .testTag("more_lang_${lang.code}")
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) EmeraldOnMint else EmeraldSecondaryText,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -870,111 +893,37 @@ private fun MoreToolsScreen(
             }
 
             // ================================================================
-            // 03 — Account (Profile, Security, Logout)
+            // ESSENTIAL FARM TOOLS LIST
             // ================================================================
             item {
-                NumberedFormSection(
-                    number = 3,
-                    title = if (isMarathi) "खाते आणि सुरक्षा (Account)" else "Account & Security",
-                    description = if (isMarathi) "नोंदणीकृत शेतकरी माहिती आणि लॉगआउट" else "Registered farmer credentials and session controls"
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = EmeraldSurface,
+                    border = BorderStroke(1.dp, EmeraldOutline)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Phone,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (isMarathi) "नोंदणीकृत मोबाईल" else "Registered Phone",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
                         Text(
-                            text = "+91 $phone",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
+                            text = if (isMarathi) "शेती साधने" else "FARM TOOLS",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldMintAccent,
+                            modifier = Modifier.padding(bottom = 6.dp)
                         )
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Security,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (isMarathi) "सुरक्षा पिन संरक्षण" else "PIN Security Status",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        StatusBadge(
-                            text = if (isMarathi) "सक्रिय" else "Active",
-                            status = BadgeStatus.SUCCESS
-                        )
-                    }
-
-                    Button(
-                        onClick = onLogout,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("more_logout_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isMarathi) "लॉगआउट करा (Logout)" else "Logout",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            // ================================================================
-            // 04 — Application & Farm Modules
-            // ================================================================
-            item {
-                NumberedFormSection(
-                    number = 4,
-                    title = if (isMarathi) "सर्व शेती साधने आणि ॲप माहिती" else "Application & Farm Modules",
-                    description = if (isMarathi) "शेती आयोजक, कागदपत्रे आणि सर्व विभाग" else "Direct access to all modules and version info"
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         modules.forEachIndexed { index, option ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable { onNavigate(option.route) }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                                    .testTag("more_menu_${option.route}"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -986,7 +935,7 @@ private fun MoreToolsScreen(
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         color = if (isDark) option.iconBgDark else option.iconBgLight,
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier.size(42.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -1002,64 +951,320 @@ private fun MoreToolsScreen(
                                             text = option.title,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = EmeraldPrimaryText
                                         )
                                         Text(
                                             text = option.subtitle,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = EmeraldSecondaryText
                                         )
                                     }
                                 }
                                 Icon(
                                     imageVector = Icons.Default.ChevronRight,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = EmeraldSecondaryText
                                 )
                             }
                             if (index < modules.lastIndex) {
                                 HorizontalDivider(
                                     thickness = 1.dp,
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                    color = EmeraldOutline.copy(alpha = 0.6f)
                                 )
                             }
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = if (isMarathi) "माझी शेती (SmartKrushi) आवृत्ती" else "SmartKrushi Application Version",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            StatusBadge(
-                                text = "v2.4.0 • M3",
-                                status = BadgeStatus.INFO
-                            )
                         }
                     }
                 }
             }
+
+            // ================================================================
+            // CLEAN LOG OUT BUTTON (WITH CONFIRMATION DIALOG)
+            // ================================================================
+            item {
+                Button(
+                    onClick = { showLogoutConfirmDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .height(52.dp)
+                        .testTag("more_logout_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = StatusErrorTextDark
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isMarathi) "लॉगआउट करा" else "Log Out",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
+
+    if (showEditProfileDialog) {
+        EditProfileDialog(
+            initialName = authState.registeredFarmerName,
+            initialPhone = authState.registeredPhone,
+            initialVillage = authState.registeredVillage,
+            isMarathi = isMarathi,
+            onDismiss = { showEditProfileDialog = false },
+            onSave = { name, editedPhone, editedVillage, onDone ->
+                onUpdateProfile(name, editedPhone, editedVillage) { ok, msg ->
+                    onDone(ok, msg)
+                    if (ok) {
+                        profileBannerMessage = msg
+                        showEditProfileDialog = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (showLogoutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirmDialog = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = EmeraldSurface,
+            titleContentColor = EmeraldPrimaryText,
+            textContentColor = EmeraldSecondaryText,
+            title = {
+                Text(
+                    text = if (isMarathi) "लॉगआउट करायचे का?" else "Log Out?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isMarathi) {
+                        "तुमचा सर्व शेती डेटा सुरक्षित आहे. तुम्ही पुन्हा तुमच्या मोबाईल नंबर आणि पिनने लॉगिन करू शकता."
+                    } else {
+                        "Your farm data stays safely saved. You can sign back in anytime with your mobile number and 6-digit PIN."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutConfirmDialog = false
+                        onLogout()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("confirm_logout_button")
+                ) {
+                    Text(
+                        text = if (isMarathi) "लॉगआउट करा" else "Log Out",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showLogoutConfirmDialog = false },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, EmeraldOutline)
+                ) {
+                    Text(
+                        text = if (isMarathi) "रद्द करा" else "Cancel",
+                        color = EmeraldPrimaryText
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditProfileDialog(
+    initialName: String,
+    initialPhone: String,
+    initialVillage: String,
+    isMarathi: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, (Boolean, String?) -> Unit) -> Unit
+) {
+    var nameInput by remember(initialName) { mutableStateOf(initialName) }
+    var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var villageInput by remember(initialVillage) { mutableStateOf(initialVillage) }
+    var isSaving by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = EmeraldSurface,
+        titleContentColor = EmeraldPrimaryText,
+        textContentColor = EmeraldSecondaryText,
+        title = {
+            Text(
+                text = if (isMarathi) "प्रोफाइल संपादित करा" else "Edit Profile",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!errorText.isNullOrBlank()) {
+                    Text(
+                        text = errorText.orEmpty(),
+                        color = StatusErrorTextDark,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = {
+                        nameInput = it
+                        errorText = null
+                    },
+                    label = { Text(if (isMarathi) "पूर्ण नाव *" else "Full Name *") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = EmeraldMintAccent
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_profile_name_input"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EmeraldMintAccent,
+                        unfocusedBorderColor = EmeraldOutline,
+                        focusedTextColor = EmeraldPrimaryText,
+                        unfocusedTextColor = EmeraldPrimaryText
+                    )
+                )
+
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = { raw ->
+                        phoneInput = raw.filter { it.isDigit() }.take(10)
+                        errorText = null
+                    },
+                    label = { Text(if (isMarathi) "मोबाईल नंबर *" else "Mobile Number *") },
+                    prefix = {
+                        Text(
+                            text = "+91 ",
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldMintAccent
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Phone,
+                            contentDescription = null,
+                            tint = EmeraldMintAccent
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_profile_phone_input"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EmeraldMintAccent,
+                        unfocusedBorderColor = EmeraldOutline,
+                        focusedTextColor = EmeraldPrimaryText,
+                        unfocusedTextColor = EmeraldPrimaryText
+                    )
+                )
+
+                OutlinedTextField(
+                    value = villageInput,
+                    onValueChange = {
+                        villageInput = it
+                        errorText = null
+                    },
+                    label = { Text(if (isMarathi) "गाव (ऐच्छिक)" else "Village (Optional)") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = EmeraldMintAccent
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_profile_village_input"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EmeraldMintAccent,
+                        unfocusedBorderColor = EmeraldOutline,
+                        focusedTextColor = EmeraldPrimaryText,
+                        unfocusedTextColor = EmeraldPrimaryText
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isSaving) return@Button
+                    isSaving = true
+                    errorText = null
+                    onSave(nameInput, phoneInput, villageInput) { ok, msg ->
+                        isSaving = false
+                        if (!ok) {
+                            errorText = msg
+                        }
+                    }
+                },
+                enabled = !isSaving,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldMintAccent,
+                    contentColor = EmeraldOnMint
+                ),
+                modifier = Modifier.testTag("edit_profile_save_button")
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = EmeraldOnMint,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(
+                        text = if (isMarathi) "जतन करा" else "Save Changes",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isSaving,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, EmeraldOutline)
+            ) {
+                Text(
+                    text = if (isMarathi) "रद्द करा" else "Cancel",
+                    color = EmeraldPrimaryText
+                )
+            }
+        }
+    )
 }

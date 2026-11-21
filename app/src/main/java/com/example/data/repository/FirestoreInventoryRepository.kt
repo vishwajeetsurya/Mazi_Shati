@@ -3,6 +3,9 @@ package com.example.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.R
+import com.example.data.model.expense.CropAllocationDetail
+import com.example.data.model.expense.CropAllocationMethod
+import com.example.data.model.expense.CropApplicability
 import com.example.data.model.expense.Expense
 import com.example.data.model.expense.ExpenseCategory
 import com.example.data.model.expense.ExpenseScope
@@ -265,9 +268,10 @@ class FirestoreInventoryRepository(
     /**
      * Records consumption of stocked inventory (e.g., using diesel or fertilizer on a crop):
      * 1. Decrements `remainingQuantity` on the `InventoryItem`.
-     * 2. Creates a `CropCostAllocation` document in `/users/{ownerUid}/cropCostAllocations`.
-     * 3. Records an `InventoryTransaction` of type `USAGE`.
-     * Strictly DOES NOT create a second cash outflow in `expenses` or `cashLedger`.
+     * 2. If [recordAsExpense] is true and [linkedExpenseId] is null, atomically records a matching
+     *    Farm Expense document in `/users/{ownerUid}/expenses` (and skips `CropCostAllocation` so P&L never double-counts).
+     * 3. Otherwise creates a `CropCostAllocation` document (when not already linked to an expense).
+     * 4. Records an `InventoryTransaction` of type `USAGE`.
      */
     suspend fun recordItemUsage(
         ownerUid: String,
@@ -283,7 +287,9 @@ class FirestoreInventoryRepository(
         purpose: String = "",
         notes: String = "",
         linkedExpenseId: String? = null,
-        invoiceUrl: String? = null
+        invoiceUrl: String? = null,
+        recordAsExpense: Boolean = false,
+        actualPayer: String = "OWNER"
     ): Boolean {
         return recordItemUsageInternal(
             ownerUid = ownerUid,
@@ -300,7 +306,9 @@ class FirestoreInventoryRepository(
             notes = notes,
             linkedExpenseId = linkedExpenseId,
             invoiceUrl = invoiceUrl,
-            createCropCostAllocation = linkedExpenseId.isNullOrBlank()
+            createCropCostAllocation = linkedExpenseId.isNullOrBlank() && !recordAsExpense,
+            recordAsExpense = recordAsExpense && linkedExpenseId.isNullOrBlank(),
+            actualPayer = actualPayer
         ) != null
     }
 
@@ -340,7 +348,8 @@ class FirestoreInventoryRepository(
             notes = notes,
             linkedExpenseId = linkedExpenseId,
             invoiceUrl = invoiceUrl,
-            createCropCostAllocation = false
+            createCropCostAllocation = false,
+            recordAsExpense = false
         )
     }
 
@@ -359,7 +368,9 @@ class FirestoreInventoryRepository(
         notes: String = "",
         linkedExpenseId: String? = null,
         invoiceUrl: String? = null,
-        createCropCostAllocation: Boolean = true
+        createCropCostAllocation: Boolean = true,
+        recordAsExpense: Boolean = false,
+        actualPayer: String = "OWNER"
     ): String? {
         require(ownerUid.isNotBlank() && itemId.isNotBlank()) { "Valid IDs required." }
         require(quantityUsed > 0) { "Quantity used must be greater than zero." }
@@ -380,7 +391,11 @@ class FirestoreInventoryRepository(
             val nowMillis = System.currentTimeMillis()
 
             val txRef = userDoc.collection("inventory_transactions").document()
-            val allocationRef = if (createCropCostAllocation) {
+            val shouldCreateExpense = recordAsExpense && linkedExpenseId.isNullOrBlank() && allocatedCostPaise > 0L
+            val expenseRef = if (shouldCreateExpense) userDoc.collection("expenses").document() else null
+            val effectiveLinkedExpenseId = linkedExpenseId ?: expenseRef?.id
+
+            val allocationRef = if (createCropCostAllocation && expenseRef == null) {
                 userDoc.collection("cropCostAllocations").document()
             } else null
 
@@ -395,7 +410,74 @@ class FirestoreInventoryRepository(
                 )
             )
 
-            // 2. Create CropCostAllocation only for standalone inventory usage (NO duplicate cost when linked to Expense)
+            // 2a. Optionally create linked Farm Expense in the exact same batch (avoids double-counting by skipping CropCostAllocation)
+            if (expenseRef != null) {
+                val mappedCategory = when (item.categoryEnum) {
+                    InventoryCategory.FERTILIZERS -> ExpenseCategory.FERTILIZER
+                    InventoryCategory.SEEDS -> ExpenseCategory.SEEDS
+                    InventoryCategory.CHEMICALS -> ExpenseCategory.SPRAYING
+                    InventoryCategory.DIESEL_FUEL -> ExpenseCategory.TRACTOR
+                    InventoryCategory.TOOLS -> ExpenseCategory.TRACTOR
+                    InventoryCategory.OTHER -> ExpenseCategory.CUSTOM
+                }
+                val hasCrop = !cropId.isNullOrBlank()
+                val cropAllocations = if (hasCrop) {
+                    listOf(
+                        CropAllocationDetail(
+                            cropId = cropId!!,
+                            cropName = cropName ?: "",
+                            allocatedAmountPaise = allocatedCostPaise,
+                            percentage = 100.0
+                        )
+                    )
+                } else emptyList()
+
+                val expScope = when {
+                    hasCrop -> ExpenseScope.CROP.name
+                    !farmSessionId.isNullOrBlank() -> ExpenseScope.SESSION.name
+                    !plotId.isNullOrBlank() -> ExpenseScope.PLOT.name
+                    else -> ExpenseScope.FARM.name
+                }
+
+                val qtyLabel = if (actualConsumed % 1.0 == 0.0) actualConsumed.toInt().toString() else String.format("%.2f", actualConsumed)
+                val desc = buildString {
+                    append("${item.name} ($qtyLabel ${item.unit})")
+                    if (purpose.isNotBlank()) append(" • ${purpose.trim()}")
+                }
+
+                val expenseDoc = Expense(
+                    id = expenseRef.id,
+                    ownerUid = ownerUid,
+                    farmId = farmId ?: "",
+                    farmName = farmName ?: "",
+                    plotId = plotId,
+                    plotName = plotName,
+                    farmSessionId = farmSessionId,
+                    description = desc,
+                    category = mappedCategory.name,
+                    customCategoryName = if (mappedCategory == ExpenseCategory.CUSTOM) item.name else "",
+                    amountPaise = allocatedCostPaise,
+                    currency = "INR",
+                    expenseDateMillis = nowMillis,
+                    expenseScope = expScope,
+                    cropApplicability = if (hasCrop) CropApplicability.SPECIFIC_CROP.name else CropApplicability.PRE_CROP_UNASSIGNED.name,
+                    cropAllocationMethod = if (hasCrop) CropAllocationMethod.DIRECT_CROP.name else CropAllocationMethod.UNALLOCATED.name,
+                    cropAllocations = cropAllocations,
+                    actualPayer = actualPayer,
+                    paidBy = actualPayer,
+                    vendor = item.supplierName,
+                    invoiceUrl = invoiceUrl ?: item.invoiceUrl,
+                    linkedInventoryItemId = itemId,
+                    linkedInventoryQuantityUsed = actualConsumed,
+                    linkedInventoryTransactionId = txRef.id,
+                    notes = notes.ifBlank { "Logged from Inventory Usage: ${item.name}" },
+                    status = "ACTIVE",
+                    isVoided = false
+                )
+                batch.set(expenseRef, expenseDoc)
+            }
+
+            // 2b. Create CropCostAllocation only for standalone inventory usage (NO duplicate cost when linked to Expense)
             if (allocationRef != null) {
                 val cropAllocation = CropCostAllocation(
                     id = allocationRef.id,
@@ -440,9 +522,9 @@ class FirestoreInventoryRepository(
                 farmSessionId = farmSessionId,
                 cropId = cropId,
                 cropName = cropName,
-                linkedExpenseId = linkedExpenseId,
+                linkedExpenseId = effectiveLinkedExpenseId,
                 linkedCropCostAllocationId = allocationRef?.id,
-                invoiceUrl = invoiceUrl,
+                invoiceUrl = invoiceUrl ?: item.invoiceUrl,
                 transactionDateMillis = nowMillis,
                 purpose = purpose,
                 notes = notes

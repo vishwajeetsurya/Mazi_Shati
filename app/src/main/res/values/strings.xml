@@ -27,7 +27,7 @@
     <string name="continue_with_google">Continue with Google</string>
     <string name="err_enter_full_name">Please enter your full name.</string>
     <string name="err_invalid_phone">Please enter a valid 10-digit mobile number.</string>
-    <string name="err_phone_already_registered">This mobile number is already registered. Please log in with your PIN.</string>
+    <string name="err_phone_already_registered">This mobile number is already registered. Please sign in instead.</string>
     <string name="err_invalid_pin">Please enter a 6-digit security PIN.</string>
     <string name="err_pin_mismatch">PINs do not match. Please verify.</string>
     <string name="err_fill_all_fields">Please correct the highlighted fields.</string>
@@ -172,7 +172,7 @@
     <string name="report_partner_collected_owner_share">Partner collected owner share</string>
     <string name="report_owner_labour_advance">Owner labour advance</string>
     <string name="report_partner_labour_advance">Partner labour advance</string>
-    <string name="report_financial_overview_title">Financial Overview (Real Persisted Records)</string>
+    <string name="report_financial_overview_title">Financial Overview</string>
     <string name="report_gross_crop_sales">Gross Crop Sales:</string>
     <string name="report_sales_deductions">Sales Deductions / Transport:</string>
     <string name="report_net_crop_revenue">Net Crop Revenue:</string>

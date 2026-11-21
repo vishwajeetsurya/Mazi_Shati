@@ -351,6 +351,15 @@ class IrrigationViewModel(application: Application) : AndroidViewModel(applicati
         val plot = state.plots.firstOrNull { it.id == state.selectedPlotId }
         val crop = state.sessionCrops.firstOrNull { it.id == state.selectedCropId || it.cropId == state.selectedCropId }
 
+        if (crop != null && crop.isCompletedOrLocked) {
+            _uiState.update {
+                it.copy(
+                    userMessage = "Crop '${crop.cropName}' is Completed & Locked. Reopen the session from Crop Details before logging irrigation."
+                )
+            }
+            return
+        }
+
         val record = IrrigationRecord(
             ownerUid = uid,
             farmId = validFarm.id,

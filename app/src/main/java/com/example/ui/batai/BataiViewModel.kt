@@ -365,8 +365,16 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
                     if (!plotsJobs.containsKey(farm.id)) {
                         plotsJobs[farm.id] = farmRepo.observePlots(uid, farm.id)
                             .onEach { plots ->
+                                val distinctPlots = plots.filter { !it.isArchived }.distinctBy { it.id }
                                 _farmPlotsMapFlow.update { currentMap ->
-                                    currentMap + (farm.id to plots.distinctBy { it.id })
+                                    currentMap + (farm.id to distinctPlots)
+                                }
+                                if (distinctPlots.isEmpty() && _createFlow.value.selectedFarmId == farm.id) {
+                                    _createFlow.update { current ->
+                                        if (current.scope == AssignmentScope.SELECTED_PLOTS) {
+                                            current.copy(scope = AssignmentScope.ENTIRE_FARM, selectedPlotIds = emptySet())
+                                        } else current
+                                    }
                                 }
                             }
                             .catch { e -> Log.e("BataiViewModel", "Error observing plots for ${farm.id}", e) }
@@ -791,7 +799,15 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectWizardFarm(farmId: String) {
-        _createFlow.update { it.copy(selectedFarmId = farmId, selectedPlotIds = emptySet(), validationError = null) }
+        val farmPlots = _farmPlotsMapFlow.value[farmId].orEmpty()
+        _createFlow.update {
+            it.copy(
+                selectedFarmId = farmId,
+                scope = if (farmPlots.isEmpty()) AssignmentScope.ENTIRE_FARM else it.scope,
+                selectedPlotIds = emptySet(),
+                validationError = null
+            )
+        }
     }
 
     fun selectWizardPartner(partnerId: String) {
@@ -799,7 +815,15 @@ class BataiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWizardScope(scope: AssignmentScope) {
-        _createFlow.update { it.copy(scope = scope, validationError = null) }
+        val farmPlots = _farmPlotsMapFlow.value[_createFlow.value.selectedFarmId].orEmpty()
+        val effectiveScope = if (farmPlots.isEmpty()) AssignmentScope.ENTIRE_FARM else scope
+        _createFlow.update {
+            it.copy(
+                scope = effectiveScope,
+                selectedPlotIds = if (effectiveScope == AssignmentScope.ENTIRE_FARM) emptySet() else it.selectedPlotIds,
+                validationError = null
+            )
+        }
     }
 
     fun toggleWizardPlotSelection(plotId: String) {

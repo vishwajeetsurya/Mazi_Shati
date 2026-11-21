@@ -575,12 +575,6 @@ fun DashboardScreen(
                 subtitle = if (isMarathi) "७/१२ उतारा, करार व पावत्या" else "Land records, bills & agreements",
                 icon = Icons.Default.Folder,
                 onClick = { showMenuSheet = false; onNavigateToDocuments() }
-            ),
-            DrawerNavOption(
-                title = if (isMarathi) "फायरबेस डीबग माहिती" else "Firebase Debug Info",
-                subtitle = if (isMarathi) "प्रोडक्शन प्रोजेक्ट ID, API Key आणि Auth तपासणी" else "Verify Project ID, API Key prefix & Auth state",
-                icon = Icons.Default.BugReport,
-                onClick = { showMenuSheet = false; onNavigateToDebugInfo() }
             )
         )
 
@@ -780,51 +774,6 @@ fun DashboardScreen(
                         StatusBadge(
                             text = if (isMarathi) "EN करा" else "मराठी",
                             status = BadgeStatus.SUCCESS
-                        )
-                    }
-                }
-
-                // Firebase Debug Info Row
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            showProfileSheet = false
-                            onNavigateToDebugInfo()
-                        }
-                        .testTag("dashboard_sheet_debug_info_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = EmeraldBackground,
-                    border = BorderStroke(1.dp, EmeraldOutline)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        EmeraldIconBadge(
-                            icon = Icons.Default.BugReport,
-                            size = 36.dp,
-                            iconSize = 18.dp
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isMarathi) "फायरबेस डीबग माहिती (Debug Info)" else "Firebase & APK Debug Info",
-                                color = EmeraldPrimaryText,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (isMarathi) "प्रोजेक्ट ID, API Key पूर्वपद आणि Auth स्थिती" else "Verify Project ID, API Key prefix & Auth state",
-                                color = EmeraldSecondaryText,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = EmeraldSecondaryText
                         )
                     }
                 }

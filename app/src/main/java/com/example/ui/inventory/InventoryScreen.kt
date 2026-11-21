@@ -807,15 +807,30 @@ private fun LogUsageContent(
     val form = state.usageForm
     val items = state.items
     val farms = state.farms
+    val farmPlots = state.usageFarmPlots
+    val availableCrops = remember(state.sessionCrops, form.selectedFarmId, form.selectedPlotId) {
+        state.sessionCrops.filter { crop ->
+            (form.selectedFarmId.isNullOrBlank() || crop.farmId == form.selectedFarmId) &&
+                (form.selectedPlotId.isNullOrBlank() || crop.plotId == form.selectedPlotId)
+        }
+    }
 
     var itemExpanded by remember { mutableStateOf(false) }
     var farmExpanded by remember { mutableStateOf(false) }
+    var plotExpanded by remember { mutableStateOf(false) }
+    var cropExpanded by remember { mutableStateOf(false) }
 
     val selectedItem = items.find { it.id == form.selectedItemId }
+    val selectedPlot = farmPlots.find { it.id == form.selectedPlotId }
+    val selectedCrop = availableCrops.find { it.id == form.selectedCropId }
     var itemTouched by remember { mutableStateOf(false) }
     var quantityTouched by remember { mutableStateOf(false) }
     val usageQuantity = form.quantityToUse.toDoubleOrNull()
-    val usageReady = selectedItem != null && usageQuantity != null && usageQuantity > 0.0 && !form.isSubmitting
+    val estimatedCostRupees = if (selectedItem != null && usageQuantity != null && usageQuantity > 0.0) {
+        (usageQuantity * selectedItem.unitPricePaise) / 100.0
+    } else 0.0
+    val selectedCropLocked = selectedCrop?.isCompletedOrLocked == true
+    val usageReady = selectedItem != null && usageQuantity != null && usageQuantity > 0.0 && !selectedCropLocked && !form.isSubmitting
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -865,7 +880,7 @@ private fun LogUsageContent(
                             ) {
                                 items.forEach { inv ->
                                     DropdownMenuItem(
-                                        text = { Text("${inv.name} (${inv.remainingQuantity} ${inv.unit})") },
+                                        text = { Text("${inv.name} (${inv.remainingQuantity} ${inv.unit} • ₹${(inv.unitPricePaise / 100.0).toInt()}/${inv.unit})") },
                                         onClick = {
                                             viewModel.onUsageItemSelect(inv.id)
                                             itemTouched = true
@@ -901,6 +916,14 @@ private fun LogUsageContent(
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
                                         )
+                                        if (item.unitPricePaise > 0L) {
+                                            Text(
+                                                text = if (isMarathi) "दर: ₹%.2f / %s".format(item.unitPriceRupees, item.unit)
+                                                else "Rate: ₹%.2f / %s".format(item.unitPriceRupees, item.unit),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                     StatusBadge(
                                         label = if (item.isLowStock) (if (isMarathi) "कमी साठा" else "Low Stock") else (if (isMarathi) "उपलब्ध" else "In Stock"),
@@ -918,7 +941,7 @@ private fun LogUsageContent(
                 NumberedFormSection(
                     number = 2,
                     title = if (isMarathi) "वापराची माहिती" else "Usage Information",
-                    description = if (isMarathi) "वापरलेले प्रमाण आणि शेत निवडा" else "Enter quantity used and target farm"
+                    description = if (isMarathi) "वापरलेले प्रमाण, शेत, प्लॉट आणि पीक निवडा" else "Enter quantity used and select target farm, plot & crop"
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
@@ -937,6 +960,36 @@ private fun LogUsageContent(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )
+
+                        // Live Calculated Stock Cost Preview
+                        if (estimatedCostRupees > 0.0) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isMarathi) "अंदाजित साठा खर्च" else "Calculated Stock Cost",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "₹%.2f".format(estimatedCostRupees),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
 
                         ExposedDropdownMenuBox(
                             expanded = farmExpanded,
@@ -970,6 +1023,154 @@ private fun LogUsageContent(
                                 }
                             }
                         }
+
+                        // Show Target Plot only if this farm has configured plots
+                        if (farmPlots.isNotEmpty()) {
+                            ExposedDropdownMenuBox(
+                                expanded = plotExpanded,
+                                onExpandedChange = { plotExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedPlot?.name ?: (if (isMarathi) "संपूर्ण शेत (सर्व प्लॉट)" else "All Plots / Whole Farm"),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text(if (isMarathi) "प्लॉट निवडा (पर्यायी)" else "Target Plot (Optional)") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = plotExpanded) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = plotExpanded,
+                                    onDismissRequest = { plotExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isMarathi) "संपूर्ण शेत (सर्व प्लॉट)" else "All Plots / Whole Farm") },
+                                        onClick = {
+                                            viewModel.onUsagePlotSelect(null)
+                                            plotExpanded = false
+                                        }
+                                    )
+                                    farmPlots.forEach { plot ->
+                                        DropdownMenuItem(
+                                            text = { Text("${plot.name} (${plot.area} ${plot.unitEnum.labelEn})") },
+                                            onClick = {
+                                                viewModel.onUsagePlotSelect(plot.id)
+                                                plotExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Target Crop dropdown (optional)
+                        if (availableCrops.isNotEmpty()) {
+                            ExposedDropdownMenuBox(
+                                expanded = cropExpanded,
+                                onExpandedChange = { cropExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedCrop?.let {
+                                        if (it.isCompletedOrLocked) "${it.cropName} (LOCKED)" else it.cropName
+                                    } ?: (if (isMarathi) "सामान्य / पीक निश्चित नाही" else "General / Unassigned Crop"),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    isError = selectedCropLocked,
+                                    supportingText = if (selectedCropLocked) {
+                                        {
+                                            Text(
+                                                if (isMarathi) "हे पीक पूर्ण आणि लॉक आहे."
+                                                else "This crop session is Completed & Locked."
+                                            )
+                                        }
+                                    } else null,
+                                    label = { Text(if (isMarathi) "पीक निवडा (पर्यायी)" else "Target Crop (Optional)") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropExpanded) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = cropExpanded,
+                                    onDismissRequest = { cropExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isMarathi) "सामान्य / पीक निश्चित नाही" else "General / Unassigned Crop") },
+                                        onClick = {
+                                            viewModel.onUsageCropSelect(null)
+                                            cropExpanded = false
+                                        }
+                                    )
+                                    availableCrops.forEach { crop ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(crop.cropName)
+                                                    if (crop.isCompletedOrLocked) {
+                                                        StatusBadge(label = "LOCKED", status = BadgeStatus.WARNING)
+                                                    }
+                                                }
+                                            },
+                                            enabled = !crop.isCompletedOrLocked,
+                                            onClick = {
+                                                viewModel.onUsageCropSelect(crop.id)
+                                                cropExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Direct Link to Main Farm Expenses Switch
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (form.recordAsExpense) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = if (isMarathi) "शेत खर्चामध्ये देखील नोंदवा" else "Also record as Farm Expense",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (isMarathi) {
+                                            "वापरलेल्या साठ्याची किंमत थेट मुख्य शेत खर्च आणि नफा-तोटा अहवालात जोडली जाईल."
+                                        } else {
+                                            "Automatically records stock cost in Farm Expenses & P&L without double-counting."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = form.recordAsExpense,
+                                    onCheckedChange = { viewModel.onUsageRecordAsExpenseToggle(it) },
+                                    modifier = Modifier.testTag("usage_record_as_expense_switch")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -986,7 +1187,7 @@ private fun LogUsageContent(
                             value = form.purpose,
                             onValueChange = { viewModel.onUsagePurposeChange(it) },
                             label = { Text(if (isMarathi) "वापराचे कारण" else "Application Purpose") },
-                            placeholder = { Text("उदा. पेरणीवेळी पहिला डोस") },
+                            placeholder = { Text(if (isMarathi) "उदा. पेरणीवेळी पहिला डोस" else "e.g. Basal dose at sowing") },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         )

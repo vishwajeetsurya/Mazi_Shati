@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.media.CloudinaryUploadHelper
 import com.example.data.model.farm.Farm
+import com.example.data.model.farm.Plot
+import com.example.data.model.farm.SessionCrop
 import com.example.data.model.inventory.InventoryCategory
 import com.example.data.model.inventory.InventoryItem
 import com.example.data.model.inventory.InventoryTransaction
@@ -21,8 +23,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -56,10 +60,12 @@ data class PurchaseFormState(
 data class UsageFormState(
     val selectedItemId: String? = null,
     val selectedFarmId: String? = null,
+    val selectedPlotId: String? = null,
     val selectedCropId: String? = null,
     val quantityToUse: String = "",
     val purpose: String = "Field Application",
     val notes: String = "",
+    val recordAsExpense: Boolean = true,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -71,6 +77,8 @@ data class InventoryUiState(
     val lowStockItems: List<InventoryItem> = emptyList(),
     val transactions: List<InventoryTransaction> = emptyList(),
     val farms: List<Farm> = emptyList(),
+    val usageFarmPlots: List<Plot> = emptyList(),
+    val sessionCrops: List<SessionCrop> = emptyList(),
     val purchaseForm: PurchaseFormState = PurchaseFormState(),
     val usageForm: UsageFormState = UsageFormState(),
     val language: AppLanguage = AppLanguage.ENGLISH
@@ -136,6 +144,24 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         if (uid.isNotBlank()) farmRepo.observeFarms(uid) else flowOf(emptyList())
     }
 
+    private val _sessionCropsFlow = _uidFlow.flatMapLatest { uid ->
+        if (uid.isNotBlank()) farmRepo.observeAllSessionCrops(uid) else flowOf(emptyList())
+    }
+
+    private val _usagePlotsFlow = combine(
+        _uidFlow,
+        _usageForm.map { it.selectedFarmId }.distinctUntilChanged(),
+        _farmsFlow.map { it.firstOrNull()?.id }.distinctUntilChanged()
+    ) { uid, selectedFarmId, fallbackFarmId ->
+        uid to (selectedFarmId ?: fallbackFarmId)
+    }.flatMapLatest { (uid, farmId) ->
+        if (uid.isNotBlank() && !farmId.isNullOrBlank()) {
+            farmRepo.observePlots(uid, farmId)
+        } else {
+            flowOf(emptyList())
+        }
+    }
+
     private data class FormBundle(
         val tab: InventoryTab,
         val purchaseForm: PurchaseFormState,
@@ -146,15 +172,23 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
     private data class DataBundle(
         val items: List<InventoryItem>,
         val transactions: List<InventoryTransaction>,
-        val farms: List<Farm>
+        val farms: List<Farm>,
+        val usagePlots: List<Plot>,
+        val sessionCrops: List<SessionCrop>
     )
 
     private val _formBundle = combine(_currentTab, _purchaseForm, _usageForm, userPrefsRepo.userProfile) { tab, purchase, usage, profile ->
         FormBundle(tab, purchase, usage, profile.language)
     }
 
-    private val _dataBundle = combine(_itemsFlow, _transactionsFlow, _farmsFlow) { items, txs, farms ->
-        DataBundle(items, txs, farms)
+    private val _dataBundle = combine(
+        _itemsFlow,
+        _transactionsFlow,
+        _farmsFlow,
+        _usagePlotsFlow,
+        _sessionCropsFlow
+    ) { items, txs, farms, plots, crops ->
+        DataBundle(items, txs, farms, plots, crops)
     }
 
     val uiState: StateFlow<InventoryUiState> = combine(_formBundle, _dataBundle) { forms, data ->
@@ -166,8 +200,10 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val updatedUsageForm = if (forms.usageForm.selectedItemId == null && data.items.isNotEmpty()) {
             forms.usageForm.copy(
                 selectedItemId = data.items.first().id,
-                selectedFarmId = data.farms.firstOrNull()?.id
+                selectedFarmId = forms.usageForm.selectedFarmId ?: data.farms.firstOrNull()?.id
             )
+        } else if (forms.usageForm.selectedFarmId == null && data.farms.isNotEmpty()) {
+            forms.usageForm.copy(selectedFarmId = data.farms.first().id)
         } else forms.usageForm
 
         InventoryUiState(
@@ -176,6 +212,8 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             lowStockItems = lowStock,
             transactions = data.transactions,
             farms = data.farms,
+            usageFarmPlots = data.usagePlots,
+            sessionCrops = data.sessionCrops,
             purchaseForm = updatedPurchaseForm,
             usageForm = updatedUsageForm,
             language = forms.language
@@ -329,11 +367,30 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     // --- Usage Form Actions ---
     fun onUsageItemSelect(itemId: String) {
-        _usageForm.update { it.copy(selectedItemId = itemId) }
+        _usageForm.update { it.copy(selectedItemId = itemId, errorMessage = null) }
     }
 
     fun onUsageFarmSelect(farmId: String?) {
-        _usageForm.update { it.copy(selectedFarmId = farmId) }
+        _usageForm.update {
+            it.copy(
+                selectedFarmId = farmId,
+                selectedPlotId = null,
+                selectedCropId = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onUsagePlotSelect(plotId: String?) {
+        _usageForm.update { it.copy(selectedPlotId = plotId, selectedCropId = null, errorMessage = null) }
+    }
+
+    fun onUsageCropSelect(cropId: String?) {
+        _usageForm.update { it.copy(selectedCropId = cropId, errorMessage = null) }
+    }
+
+    fun onUsageRecordAsExpenseToggle(enabled: Boolean) {
+        _usageForm.update { it.copy(recordAsExpense = enabled, errorMessage = null) }
     }
 
     fun onUsageQuantityChange(qty: String) {
@@ -353,9 +410,11 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
         val uid = currentUid
         if (uid.isBlank()) return
 
-        val form = _usageForm.value
+        val stateSnapshot = uiState.value
+        val form = stateSnapshot.usageForm
         if (form.isSubmitting) return
-        val strings = uiState.value.strings
+        val strings = stateSnapshot.strings
+        val isMarathi = stateSnapshot.language == AppLanguage.MARATHI
         val qty = form.quantityToUse.toDoubleOrNull()
 
         if (form.selectedItemId.isNullOrBlank() || qty == null || qty <= 0.0) {
@@ -363,7 +422,22 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
-        val farm = uiState.value.farms.find { it.id == form.selectedFarmId }
+        val farm = stateSnapshot.farms.find { it.id == form.selectedFarmId }
+        val plot = stateSnapshot.usageFarmPlots.find { it.id == form.selectedPlotId }
+        val crop = stateSnapshot.sessionCrops.find { it.id == form.selectedCropId }
+
+        if (crop != null && crop.isCompletedOrLocked) {
+            _usageForm.update {
+                it.copy(
+                    errorMessage = if (isMarathi) {
+                        "पूर्ण आणि लॉक केलेल्या पिकावर साठा वापर नोंदवता येत नाही."
+                    } else {
+                        "Cannot log inventory usage for a completed/locked crop session."
+                    }
+                )
+            }
+            return
+        }
 
         _usageForm.update { it.copy(isSubmitting = true, errorMessage = null, successMessage = null) }
 
@@ -375,17 +449,29 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
                     quantityUsed = qty,
                     farmId = farm?.id,
                     farmName = farm?.farmName,
-                    cropId = form.selectedCropId,
+                    plotId = plot?.id ?: crop?.plotId,
+                    plotName = plot?.name,
+                    farmSessionId = crop?.sessionId,
+                    cropId = crop?.id,
+                    cropName = crop?.cropName,
                     purpose = form.purpose.trim(),
-                    notes = form.notes.trim()
+                    notes = form.notes.trim(),
+                    recordAsExpense = form.recordAsExpense,
+                    actualPayer = "OWNER"
                 )
 
                 if (success) {
+                    val savedMsg = if (form.recordAsExpense) {
+                        if (isMarathi) "साठा वापर आणि शेत खर्च यशस्वीरित्या नोंदवला!" else "Stock usage logged & recorded in Farm Expenses!"
+                    } else {
+                        strings.usageSavedSuccess
+                    }
                     _usageForm.update {
                         UsageFormState(
                             selectedItemId = form.selectedItemId,
                             selectedFarmId = form.selectedFarmId,
-                            successMessage = strings.usageSavedSuccess
+                            recordAsExpense = form.recordAsExpense,
+                            successMessage = savedMsg
                         )
                     }
                     _currentTab.value = InventoryTab.STOCK_LIST

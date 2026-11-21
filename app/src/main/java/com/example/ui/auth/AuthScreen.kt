@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Handshake
@@ -96,7 +95,6 @@ import com.example.ui.theme.EmeraldTrackDark
 import com.example.ui.theme.StatusErrorBgDark
 import com.example.ui.theme.StatusErrorBorderDark
 import com.example.ui.theme.StatusErrorTextDark
-import com.example.ui.debug.DebugInfoScreen
 import com.example.ui.theme.StatusSuccessBgDark
 import com.example.ui.theme.StatusSuccessBorderDark
 import com.example.ui.theme.StatusSuccessTextDark
@@ -128,15 +126,6 @@ fun AuthScreen(
     val focusManager = LocalFocusManager.current
     val strings = state.strings
     val isMarathi = state.language == AppLanguage.MARATHI
-    var showDebugInfo by remember { mutableStateOf(false) }
-
-    if (showDebugInfo) {
-        DebugInfoScreen(
-            authState = state,
-            onBackClick = { showDebugInfo = false }
-        )
-        return
-    }
 
     val resolvedError = state.errorMessageRes?.let { stringResource(id = it) } ?: state.errorMessage
     val resolvedSuccess = state.successMessageRes?.let { stringResource(id = it) } ?: state.successMessage
@@ -151,8 +140,7 @@ fun AuthScreen(
         topBar = {
             AuthTopBar(
                 currentLanguage = state.language,
-                onToggleLanguage = onToggleLanguage,
-                onOpenDebugInfo = { showDebugInfo = true }
+                onToggleLanguage = onToggleLanguage
             )
         }
     ) { innerPadding ->
@@ -299,52 +287,7 @@ fun AuthScreen(
                     }
                 }
 
-                // Compact Footer + Firebase Debug Info button
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                ) {
-                    Text(
-                        text = if (isMarathi) {
-                            "माझी शेती • सुरक्षित क्लाउड आणि ऑफलाईन शेती व्यवस्थापन"
-                        } else {
-                            "SmartKrushi • Secure Cloud & Offline Agriculture Management"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = EmeraldSurface,
-                        border = BorderStroke(1.dp, EmeraldOutline),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { showDebugInfo = true }
-                            .testTag("open_debug_info_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.BugReport,
-                                contentDescription = "Firebase Debug Info",
-                                tint = EmeraldMintAccent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (isMarathi) "फायरबेस डीबग माहिती (Debug Info)" else "Firebase & APK Debug Info",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = EmeraldMintAccent
-                            )
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -394,8 +337,7 @@ fun AuthScreen(
 @Composable
 private fun AuthTopBar(
     currentLanguage: AppLanguage,
-    onToggleLanguage: (AppLanguage) -> Unit,
-    onOpenDebugInfo: () -> Unit = {}
+    onToggleLanguage: (AppLanguage) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -441,20 +383,6 @@ private fun AuthTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                IconButton(
-                    onClick = onOpenDebugInfo,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .testTag("auth_topbar_debug_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.BugReport,
-                        contentDescription = "Firebase Debug Info",
-                        tint = EmeraldMintAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = EmeraldSurface,

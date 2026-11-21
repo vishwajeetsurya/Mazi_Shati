@@ -625,6 +625,7 @@ class FirestoreFarmRepository(
                     "actualHarvestDateMillis" to crop.actualHarvestDateMillis,
                     "status" to crop.status,
                     "notes" to crop.notes.trim(),
+                    "isLocked" to crop.isLocked,
                     "isArchived" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -661,6 +662,7 @@ class FirestoreFarmRepository(
                 "actualHarvestDateMillis" to crop.actualHarvestDateMillis,
                 "status" to crop.status,
                 "notes" to crop.notes.trim(),
+                "isLocked" to crop.isLocked,
                 "isArchived" to crop.isArchived,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -731,6 +733,7 @@ class FirestoreFarmRepository(
                 "actualHarvestDateMillis" to crop.actualHarvestDateMillis,
                 "status" to crop.status,
                 "notes" to crop.notes.trim(),
+                "isLocked" to crop.isLocked,
                 "isArchived" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -781,6 +784,36 @@ class FirestoreFarmRepository(
                 )
             )
             withTimeoutOrNull(2500L) { task.await() }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            throw e
+        }
+    }
+
+    /**
+     * Locks or reopens a specific [SessionCrop].
+     * When [locked] is true, marks status = COMPLETED and isLocked = true so no further
+     * edits, expenses, irrigation, labour, or harvests can be added to the ended crop.
+     * When [locked] is false (Reopen Session), restores status = GROWING and isLocked = false.
+     */
+    suspend fun setCropSessionLocked(userId: String, cropDocId: String, locked: Boolean) {
+        require(userId.isNotBlank() && cropDocId.isNotBlank()) { "Invalid IDs for locking crop session" }
+        val path = "users/$userId/sessionCrops/$cropDocId"
+        try {
+            val docRef = firestore.collection("users")
+                .document(userId)
+                .collection("sessionCrops")
+                .document(cropDocId)
+
+            val payload = mutableMapOf<String, Any>(
+                "isLocked" to locked,
+                "status" to if (locked) CropStatus.COMPLETED.name else CropStatus.GROWING.name,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (locked) {
+                payload["actualHarvestDateMillis"] = System.currentTimeMillis()
+            }
+            withTimeoutOrNull(2500L) { docRef.update(payload).await() }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             throw e

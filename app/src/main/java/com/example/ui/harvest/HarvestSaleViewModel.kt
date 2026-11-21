@@ -300,7 +300,12 @@ class HarvestSaleViewModel(application: Application) : AndroidViewModel(applicat
 
         val state = uiState.value
         val selectedFarm = state.farms.find { it.id == resolvedFarmId }
-        val selectedCrop = state.crops.find { it.id == resolvedCropId }
+        val selectedCrop = state.crops.find { it.id == resolvedCropId || it.cropId == resolvedCropId }
+
+        if (selectedCrop != null && selectedCrop.isCompletedOrLocked) {
+            _errorMessage.value = "Crop '${selectedCrop.cropName}' is Completed & Locked. Reopen the session from Crop Details before recording harvests."
+            return
+        }
 
         _isLoading.value = true
         _errorMessage.value = null
@@ -546,6 +551,11 @@ class HarvestSaleViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun startEditHarvest(harvest: Harvest) {
+        val crop = uiState.value.crops.find { it.id == harvest.cropId || it.cropId == harvest.cropId }
+        if (crop != null && crop.isCompletedOrLocked) {
+            _errorMessage.value = "Crop '${crop.cropName}' is Completed & Locked. Reopen the session to edit harvests."
+            return
+        }
         _harvestForm.value = HarvestFormState(
             id = harvest.id,
             selectedFarmId = harvest.farmId,
@@ -567,6 +577,38 @@ class HarvestSaleViewModel(application: Application) : AndroidViewModel(applicat
                 _successMessage.value = "Harvest record deleted."
             } catch (e: Exception) {
                 _errorMessage.value = e.localizedMessage ?: "Failed to delete harvest"
+            }
+        }
+    }
+
+    fun endAndLockCropSession(crop: SessionCrop) {
+        if (currentUid.isBlank() || crop.id.isBlank()) return
+        _isLoading.value = true
+        _errorMessage.value = null
+        viewModelScope.launch {
+            try {
+                farmRepo.setCropSessionLocked(currentUid, crop.id, locked = true)
+                _successMessage.value = "'${crop.cropName}' marked Completed & Locked."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to end crop session"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun reopenCropSession(crop: SessionCrop) {
+        if (currentUid.isBlank() || crop.id.isBlank()) return
+        _isLoading.value = true
+        _errorMessage.value = null
+        viewModelScope.launch {
+            try {
+                farmRepo.setCropSessionLocked(currentUid, crop.id, locked = false)
+                _successMessage.value = "'${crop.cropName}' session reopened for editing."
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to reopen crop session"
+            } finally {
+                _isLoading.value = false
             }
         }
     }

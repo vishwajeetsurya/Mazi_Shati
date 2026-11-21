@@ -316,7 +316,16 @@ private fun IrrigationFormContent(
                                     )
                                     state.sessionCrops.forEach { crop ->
                                         DropdownMenuItem(
-                                            text = { Text("${crop.cropName} (${crop.allocatedArea} ${crop.unitEnum.labelEn})") },
+                                            text = {
+                                                Text(
+                                                    if (crop.isCompletedOrLocked) {
+                                                        "🔒 ${crop.cropName} (COMPLETED / LOCKED)"
+                                                    } else {
+                                                        "${crop.cropName} (${crop.allocatedArea} ${crop.unitEnum.labelEn})"
+                                                    }
+                                                )
+                                            },
+                                            enabled = !crop.isCompletedOrLocked,
                                             onClick = {
                                                 viewModel.onSelectCrop(crop.id.ifBlank { crop.cropId })
                                                 cropExpanded = false

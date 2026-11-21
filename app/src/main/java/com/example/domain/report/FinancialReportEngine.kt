@@ -266,51 +266,90 @@ object FinancialReportEngine {
             (netProfitPaise.toDouble() / totalCostPaise.toDouble()) * 100.0
         } else null
 
-        // --- Crop-Level Breakdown ---
-        val relevantCrops = sessionCrops.filter { crop ->
+        // --- Crop-Level Breakdown (Strictly separated into Owned Farm Crops vs Batai Shared Crops) ---
+        val allScopeExpensesForCrops = expenses.filter { exp ->
+            exp.isActive &&
+                !exp.isLabourPayoutRecord() &&
+                (filter.selectedFarmId == null || exp.farmId == filter.selectedFarmId) &&
+                (filter.selectedPlotId == null || exp.plotId == filter.selectedPlotId) &&
+                (filter.selectedSessionId == null || exp.farmSessionId == filter.selectedSessionId) &&
+                (filter.startDateMillis == null || exp.expenseDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || exp.expenseDateMillis <= filter.endDateMillis)
+        }
+        val allScopeAttendancesForCrops = attendances.filter { att ->
+            !att.isUnpaidFamilyLabour &&
+                (filter.selectedFarmId == null || att.farmId == filter.selectedFarmId) &&
+                (filter.selectedPlotId == null || att.plotId == filter.selectedPlotId) &&
+                (filter.selectedSessionId == null || att.farmSessionId == filter.selectedSessionId) &&
+                (filter.startDateMillis == null || att.workDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || att.workDateMillis <= filter.endDateMillis)
+        }
+        val allScopeHarvestsForCrops = harvests.filter { har ->
+            har.isActive &&
+                (filter.selectedFarmId == null || har.farmId == filter.selectedFarmId) &&
+                (filter.selectedPlotId == null || har.plotId == filter.selectedPlotId) &&
+                (filter.selectedSessionId == null || har.farmSessionId == filter.selectedSessionId) &&
+                (filter.startDateMillis == null || har.harvestDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || har.harvestDateMillis <= filter.endDateMillis)
+        }
+        val allScopeSalesForCrops = sales.filter { sale ->
+            sale.status == "ACTIVE" &&
+                (filter.selectedFarmId == null || sale.farmId == filter.selectedFarmId) &&
+                (filter.selectedPlotId == null || sale.plotId == filter.selectedPlotId) &&
+                (filter.selectedSessionId == null || sale.farmSessionId == filter.selectedSessionId) &&
+                (filter.startDateMillis == null || sale.saleDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || sale.saleDateMillis <= filter.endDateMillis)
+        }
+        val allScopeInvAllocForCrops = cropCostAllocations.filter { alloc ->
+            (filter.selectedFarmId == null || alloc.farmId == filter.selectedFarmId) &&
+                (filter.selectedPlotId == null || alloc.plotId == filter.selectedPlotId) &&
+                (filter.selectedSessionId == null || alloc.farmSessionId == filter.selectedSessionId) &&
+                (filter.startDateMillis == null || alloc.allocationDateMillis >= filter.startDateMillis) &&
+                (filter.endDateMillis == null || alloc.allocationDateMillis <= filter.endDateMillis)
+        }
+
+        val allScopeCrops = sessionCrops.filter { crop ->
             if (!crop.isArchived) {
                 if (filter.selectedFarmId != null && crop.farmId != filter.selectedFarmId) return@filter false
                 if (filter.selectedPlotId != null && crop.plotId != filter.selectedPlotId) return@filter false
                 if (filter.selectedSessionId != null && crop.sessionId != filter.selectedSessionId) return@filter false
                 if (filter.selectedCropId != null && crop.id != filter.selectedCropId && crop.cropId != filter.selectedCropId) return@filter false
-                if (filter.managementType != null) {
-                    val farm = farms.firstOrNull { it.id == crop.farmId }
-                    if (farm != null && farm.managementType != filter.managementType) return@filter false
-                }
                 true
             } else false
         }
 
-        val cropSummaries = relevantCrops.map { crop ->
+        fun buildCropSummary(crop: SessionCrop): CropFinancialSummary {
             val cId = crop.id.ifBlank { crop.cropId }
             val cropFarm = farms.firstOrNull { it.id == crop.farmId }
             val cropPlot = plots.firstOrNull { it.id == crop.plotId }
+            val cropIsBatai = isRecordBatai(crop.farmId, crop.plotId)
 
-            // Direct & shared allocated expenses + inventory consumption CropCostAllocations for this crop
-            val directAllocatedExpense = accountingExpenses.sumOf { exp ->
-                exp.cropAllocations.filter { it.cropId == cId || it.cropId == crop.cropId }
-                    .sumOf { it.allocatedAmountPaise }
-            }
-            val consumedStockAllocatedCost = filteredInventoryAllocations
-                .filter { it.cropId == cId || it.cropId == crop.cropId }
+            val directAllocatedExpense = allScopeExpensesForCrops
+                .filter { isRecordBatai(it.farmId, it.plotId) == cropIsBatai }
+                .sumOf { exp ->
+                    exp.cropAllocations.filter { it.cropId == cId || it.cropId == crop.cropId }
+                        .sumOf { it.allocatedAmountPaise }
+                }
+            val consumedStockAllocatedCost = allScopeInvAllocForCrops
+                .filter { isRecordBatai(it.farmId, it.plotId) == cropIsBatai && (it.cropId == cId || it.cropId == crop.cropId) }
                 .sumOf { it.allocatedCostPaise }
 
             val cropAllocatedExpense = directAllocatedExpense + consumedStockAllocatedCost
 
-            // Labour cost for this crop
-            val cropLabourCost = filteredAttendances.filter { it.cropId == cId || it.cropId == crop.cropId }
+            val cropLabourCost = allScopeAttendancesForCrops
+                .filter { isRecordBatai(it.farmId, it.plotId) == cropIsBatai && (it.cropId == cId || it.cropId == crop.cropId) }
                 .sumOf { it.earnedAmountPaise }
 
             val totalCropCost = cropAllocatedExpense + cropLabourCost
 
-            // Harvest quantity
-            val cropHarvests = filteredHarvests.filter { it.cropId == cId || it.cropId == crop.cropId }
+            val cropHarvests = allScopeHarvestsForCrops
+                .filter { isRecordBatai(it.farmId, it.plotId) == cropIsBatai && (it.cropId == cId || it.cropId == crop.cropId) }
             val totalHarvestQty = cropHarvests.sumOf {
                 ProduceUnit.convert(it.quantity, it.unitEnum, ProduceUnit.QUINTAL)
             }
 
-            // Sales quantity & revenue
-            val cropSales = filteredSales.filter { it.cropId == cId || it.cropId == crop.cropId }
+            val cropSales = allScopeSalesForCrops
+                .filter { isRecordBatai(it.farmId, it.plotId) == cropIsBatai && (it.cropId == cId || it.cropId == crop.cropId) }
             val totalSalesQty = cropSales.sumOf {
                 ProduceUnit.convert(it.quantitySold, it.unitEnum, ProduceUnit.QUINTAL)
             }
@@ -325,7 +364,7 @@ object FinancialReportEngine {
                 (cropNetProfit.toDouble() / totalCropCost.toDouble()) * 100.0
             } else null
 
-            CropFinancialSummary(
+            return CropFinancialSummary(
                 cropId = cId,
                 cropName = crop.cropName,
                 farmName = cropFarm?.farmName ?: "Farm",
@@ -340,26 +379,34 @@ object FinancialReportEngine {
                 grossRevenuePaise = grossRevenue,
                 netProfitPaise = cropNetProfit,
                 profitPerAcreRupees = profitPerAcre,
-                roiPercentage = cropRoi
+                roiPercentage = cropRoi,
+                isBataiManaged = cropIsBatai
             )
         }
 
-        // --- Plot-Level Breakdown ---
-        val relevantPlots = plots.filter { plot ->
+        val allCropSummaries = allScopeCrops.map { buildCropSummary(it) }
+        val ownedCropSummaries = allCropSummaries.filter { !it.isBataiManaged }
+        val bataiCropSummaries = allCropSummaries.filter { it.isBataiManaged }
+        val cropSummaries = when (filter.managementType) {
+            "OWNER_MANAGED" -> ownedCropSummaries
+            "PARTNER_MANAGED" -> bataiCropSummaries
+            else -> allCropSummaries
+        }
+
+        // --- Plot-Level Breakdown (Plot-aware Owned vs Batai separation) ---
+        val allScopePlots = plots.filter { plot ->
             if (!plot.isArchived) {
                 if (filter.selectedFarmId != null && plot.farmId != filter.selectedFarmId) return@filter false
                 if (filter.selectedPlotId != null && plot.id != filter.selectedPlotId) return@filter false
-                if (filter.managementType != null) {
-                    val farm = farms.firstOrNull { it.id == plot.farmId }
-                    if (farm != null && farm.managementType != filter.managementType) return@filter false
-                }
                 true
             } else false
         }
 
-        val plotSummaries = relevantPlots.mapNotNull { plot ->
-            val plotCrops = cropSummaries.filter { cs ->
-                cs.plotName == plot.name || sessionCrops.any { sc -> sc.plotId == plot.id && (sc.id == cs.cropId || sc.cropId == cs.cropId) }
+        val allPlotSummaries = allScopePlots.mapNotNull { plot ->
+            val plotIsBatai = isRecordBatai(plot.farmId, plot.id)
+            val plotCrops = allCropSummaries.filter { cs ->
+                cs.isBataiManaged == plotIsBatai &&
+                    sessionCrops.any { sc -> sc.plotId == plot.id && (sc.id == cs.cropId || sc.cropId == cs.cropId) }
             }
             if (plotCrops.isEmpty()) return@mapNotNull null
 
@@ -378,8 +425,16 @@ object FinancialReportEngine {
                 totalCostPaise = totalPlotCost,
                 grossRevenuePaise = totalPlotRevenue,
                 netProfitPaise = totalPlotProfit,
-                profitPerAcreRupees = profitPerAcre
+                profitPerAcreRupees = profitPerAcre,
+                isBataiManaged = plotIsBatai
             )
+        }
+        val ownedPlotSummaries = allPlotSummaries.filter { !it.isBataiManaged }
+        val bataiPlotSummaries = allPlotSummaries.filter { it.isBataiManaged }
+        val plotSummaries = when (filter.managementType) {
+            "OWNER_MANAGED" -> ownedPlotSummaries
+            "PARTNER_MANAGED" -> bataiPlotSummaries
+            else -> allPlotSummaries
         }
 
         // --- Batai Summaries (Using `paidBy` and `allocatedResponsibility` without double-counting) ---
@@ -947,13 +1002,13 @@ object FinancialReportEngine {
                     isRecordBatai(it.farmId, it.plotId)
             }
             .sumOf { it.totalAmountPaise }
-        val bataiFarmsDirectExpensesPaise = allActiveExpenses
+        val bataiExpensesList = allActiveExpenses
             .filter {
                 (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) &&
                     (filter.selectedPlotId == null || it.plotId == filter.selectedPlotId) &&
                     isRecordBatai(it.farmId, it.plotId)
             }
-            .sumOf { it.amountPaise }
+        val bataiFarmsDirectExpensesPaise = bataiExpensesList.sumOf { it.amountPaise }
         val bataiFarmsLabourPaise = allActiveAttendances
             .filter {
                 (filter.selectedFarmId == null || it.farmId == filter.selectedFarmId) &&
@@ -972,6 +1027,34 @@ object FinancialReportEngine {
             }
             .sumOf { it.costAmountPaise }
         val bataiFarmsExpensePaise = bataiFarmsDirectExpensesPaise + bataiFarmsLabourPaise + bataiFarmsStandaloneIrrPaise
+        val bataiCategoryTotals = LinkedHashMap<ExpenseCategory, Long>()
+        ExpenseCategory.gridCategories.forEach { bataiCategoryTotals[it] = 0L }
+        bataiExpensesList.forEach { exp ->
+            val gridCat = exp.categoryEnum.toGridCategory()
+            bataiCategoryTotals[gridCat] = (bataiCategoryTotals[gridCat] ?: 0L) + exp.amountPaise
+        }
+        if (bataiFarmsLabourPaise > 0L) {
+            bataiCategoryTotals[ExpenseCategory.LABOUR] =
+                (bataiCategoryTotals[ExpenseCategory.LABOUR] ?: 0L) + bataiFarmsLabourPaise
+        }
+        if (bataiFarmsStandaloneIrrPaise > 0L) {
+            bataiCategoryTotals[ExpenseCategory.IRRIGATION] =
+                (bataiCategoryTotals[ExpenseCategory.IRRIGATION] ?: 0L) + bataiFarmsStandaloneIrrPaise
+        }
+        val bataiTotalSpendForPct = bataiCategoryTotals.values.sum()
+        val bataiCategoryBreakdown = ExpenseCategory.gridCategories.map { cat ->
+            val amt = bataiCategoryTotals[cat] ?: 0L
+            val pct = if (bataiTotalSpendForPct > 0L) (amt.toDouble() / bataiTotalSpendForPct.toDouble()) * 100.0 else 0.0
+            CategorySpendSummary(
+                categoryCode = cat.code,
+                labelEn = cat.labelEn,
+                labelMr = cat.labelMr,
+                emoji = cat.emoji,
+                amountPaise = amt,
+                percentageOfTotal = pct
+            )
+        }.sortedWith(compareByDescending<CategorySpendSummary> { it.amountPaise }.thenBy { it.labelEn })
+
         val bataiFarmsOwnerSharePaise = bataiSummaries.sumOf { it.ownerRevenueSharePaise - it.ownerExpenseResponsibilityPaise }
         val bataiFarmsPartnerSharePaise = bataiSummaries.sumOf { it.partnerRevenueSharePaise - it.partnerExpenseResponsibilityPaise }
         val bataiFarmsFamilyLabourCreditPaise = bataiSummaries.sumOf { it.partnerFamilyLabourOutstandingPaise }
@@ -1033,13 +1116,18 @@ object FinancialReportEngine {
             bataiFarmsFamilyLabourCreditPaise = bataiFarmsFamilyLabourCreditPaise,
             bataiFarmsNetSettlementPaise = bataiFarmsNetSettlementPaise,
             cropSummaries = cropSummaries,
+            ownedCropSummaries = ownedCropSummaries,
+            bataiCropSummaries = bataiCropSummaries,
             plotSummaries = plotSummaries,
+            ownedPlotSummaries = ownedPlotSummaries,
+            bataiPlotSummaries = bataiPlotSummaries,
             bataiSummaries = bataiSummaries,
             buyerSummaries = buyerMap.values.sortedByDescending { it.balanceDuePaise },
             costCategoryChart = costCategoryChart,
             monthlyTrendChart = monthlyTrendChart,
             farmCostChart = farmCostChart,
             ownedCategoryBreakdown = ownedCategoryBreakdown,
+            bataiCategoryBreakdown = bataiCategoryBreakdown,
             workerEarningsBreakdown = workerEarningsBreakdown
         )
     }

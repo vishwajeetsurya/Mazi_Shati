@@ -278,6 +278,52 @@ class UserPreferencesRepository(
     }
 
     /**
+     * Updates the authenticated farmer's profile fields (Name, Mobile Number, Village)
+     * in both local preferences and Firestore `/users/{userId}` without altering `createdAt`.
+     */
+    suspend fun updateUserProfile(
+        userId: String,
+        farmerName: String,
+        phoneNumber: String,
+        village: String
+    ) {
+        require(userId.isNotBlank()) { "Firebase Auth UID is required to update profile." }
+        val trimmedName = farmerName.trim()
+        val trimmedPhone = phoneNumber.filter { it.isDigit() }.takeLast(10)
+        val trimmedVillage = village.trim()
+
+        applyCloudProfile(
+            uid = userId,
+            farmerName = trimmedName,
+            phoneNumber = trimmedPhone,
+            village = trimmedVillage
+        )
+
+        val updateData = hashMapOf<String, Any>(
+            "uid" to userId,
+            "farmerName" to trimmedName,
+            "phoneNumber" to trimmedPhone,
+            "village" to trimmedVillage,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+
+        try {
+            firestoreProvider()
+                .collection(USERS_COLLECTION)
+                .document(userId)
+                .set(updateData, SetOptions.merge())
+                .await()
+        } catch (e: Exception) {
+            Log.w(TAG, "Primary Firestore profile update failed, trying default instance: ${e.message}")
+            FirebaseFirestore.getInstance()
+                .collection(USERS_COLLECTION)
+                .document(userId)
+                .set(updateData, SetOptions.merge())
+                .await()
+        }
+    }
+
+    /**
      * Queries `/users/{userId}` in Firestore on app launch or login.
      * Reads fields directly from DocumentSnapshot so it never fails on `@DocumentId` mapping conflicts.
      */

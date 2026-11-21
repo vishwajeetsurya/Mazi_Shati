@@ -41,7 +41,8 @@ data class CropFinancialSummary(
     val grossRevenuePaise: Long,
     val netProfitPaise: Long,
     val profitPerAcreRupees: Double?,
-    val roiPercentage: Double?
+    val roiPercentage: Double?,
+    val isBataiManaged: Boolean = false
 ) {
     val allocatedExpenseRupees: Double get() = allocatedExpensePaise / 100.0
     val labourCostRupees: Double get() = labourCostPaise / 100.0
@@ -60,7 +61,8 @@ data class PlotFinancialSummary(
     val totalCostPaise: Long,
     val grossRevenuePaise: Long,
     val netProfitPaise: Long,
-    val profitPerAcreRupees: Double?
+    val profitPerAcreRupees: Double?,
+    val isBataiManaged: Boolean = false
 ) {
     val totalCostRupees: Double get() = totalCostPaise / 100.0
     val grossRevenueRupees: Double get() = grossRevenuePaise / 100.0
@@ -230,13 +232,18 @@ data class CompleteFinancialReportData(
     val bataiFarmsFamilyLabourCreditPaise: Long = 0L,
     val bataiFarmsNetSettlementPaise: Long = 0L,
     val cropSummaries: List<CropFinancialSummary> = emptyList(),
+    val ownedCropSummaries: List<CropFinancialSummary> = emptyList(),
+    val bataiCropSummaries: List<CropFinancialSummary> = emptyList(),
     val plotSummaries: List<PlotFinancialSummary> = emptyList(),
+    val ownedPlotSummaries: List<PlotFinancialSummary> = emptyList(),
+    val bataiPlotSummaries: List<PlotFinancialSummary> = emptyList(),
     val bataiSummaries: List<BataiReportSummary> = emptyList(),
     val buyerSummaries: List<BuyerReceivablesSummary> = emptyList(),
     val costCategoryChart: List<FinancialCategoryChartPoint> = emptyList(),
     val monthlyTrendChart: List<FinancialMonthChartPoint> = emptyList(),
     val farmCostChart: List<FinancialCategoryChartPoint> = emptyList(),
     val ownedCategoryBreakdown: List<CategorySpendSummary> = emptyList(),
+    val bataiCategoryBreakdown: List<CategorySpendSummary> = emptyList(),
     val workerEarningsBreakdown: List<WorkerEarningsSummary> = emptyList()
 ) {
     val totalExpensesRupees: Double get() = totalExpensesPaise / 100.0

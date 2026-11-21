@@ -482,13 +482,19 @@ fun AddExpenseFormView(
                 if (!form.selectedSessionId.isNullOrBlank() && state.sessionCrops.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(state.sessionCrops) { crop ->
-                            val isSelected = form.selectedCropIds.contains(crop.id) || form.selectedCropIds.contains(crop.cropId)
+                            val isLocked = crop.isCompletedOrLocked
+                            val isSelected = !isLocked && (form.selectedCropIds.contains(crop.id) || form.selectedCropIds.contains(crop.cropId))
                             FilterChip(
                                 selected = isSelected,
+                                enabled = !isLocked,
                                 onClick = { viewModel.onFormCropToggle(crop.id) },
                                 label = {
                                     Text(
-                                        text = "${crop.cropName} (${crop.allocatedArea} ${crop.unit})",
+                                        text = if (isLocked) {
+                                            "🔒 ${crop.cropName} (${if (isMarathi) "लॉक" else "LOCKED"})"
+                                        } else {
+                                            "${crop.cropName} (${crop.allocatedArea} ${crop.unit})"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -498,10 +504,12 @@ fun AddExpenseFormView(
                                     containerColor = ExpenseCardSurface,
                                     labelColor = EmeraldSecondaryText,
                                     selectedContainerColor = ExpenseEmeraldAccent.copy(alpha = 0.18f),
-                                    selectedLabelColor = ExpenseEmeraldAccent
+                                    selectedLabelColor = ExpenseEmeraldAccent,
+                                    disabledContainerColor = ExpenseCardSurface.copy(alpha = 0.5f),
+                                    disabledLabelColor = EmeraldSecondaryText.copy(alpha = 0.6f)
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
+                                    enabled = !isLocked,
                                     selected = isSelected,
                                     borderColor = ExpenseTileBorder,
                                     selectedBorderColor = ExpenseEmeraldAccent

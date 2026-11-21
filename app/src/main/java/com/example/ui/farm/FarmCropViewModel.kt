@@ -1378,6 +1378,16 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
         additionalIntercrop: CropDraft? = null
     ) {
         if (_actionLoading.value) return
+        val existingCrop = _allCropsFlow.value.firstOrNull { it.id == crop.id } ?: crop
+        if (existingCrop.isCompletedOrLocked) {
+            val isMarathi = userPrefsRepo.userProfile.value.language == AppLanguage.MARATHI
+            _errorMessage.value = if (isMarathi) {
+                "हे पीक पूर्ण आणि लॉक आहे. संपादनासाठी आधी सत्र पुन्हा सुरू करा."
+            } else {
+                "This crop is Completed & Locked. Reopen the session first to edit it."
+            }
+            return
+        }
         val uid = userPrefsRepo.resolveEffectiveUid()
         _actionLoading.value = true
         viewModelScope.launch {
@@ -1416,6 +1426,48 @@ class FarmCropViewModel(application: Application) : AndroidViewModel(application
                 _successMessage.value = if (isMarathi) "पीक माहिती अपडेट केली." else "Crop updated successfully."
             } catch (e: Exception) {
                 _errorMessage.value = e.localizedMessage ?: "Failed to update crop"
+            } finally {
+                _actionLoading.value = false
+            }
+        }
+    }
+
+    fun endAndLockCropSession(crop: SessionCrop) {
+        if (_actionLoading.value || crop.id.isBlank()) return
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        _actionLoading.value = true
+        viewModelScope.launch {
+            try {
+                repository.setCropSessionLocked(uid, crop.id, locked = true)
+                val isMarathi = userPrefsRepo.userProfile.value.language == AppLanguage.MARATHI
+                _successMessage.value = if (isMarathi) {
+                    "'${crop.cropName}' पूर्ण आणि लॉक झाले."
+                } else {
+                    "'${crop.cropName}' marked Completed & Locked."
+                }
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to lock crop session"
+            } finally {
+                _actionLoading.value = false
+            }
+        }
+    }
+
+    fun reopenCropSession(crop: SessionCrop) {
+        if (_actionLoading.value || crop.id.isBlank()) return
+        val uid = userPrefsRepo.resolveEffectiveUid()
+        _actionLoading.value = true
+        viewModelScope.launch {
+            try {
+                repository.setCropSessionLocked(uid, crop.id, locked = false)
+                val isMarathi = userPrefsRepo.userProfile.value.language == AppLanguage.MARATHI
+                _successMessage.value = if (isMarathi) {
+                    "'${crop.cropName}' सत्र पुन्हा सुरू केले."
+                } else {
+                    "'${crop.cropName}' session reopened for editing."
+                }
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to reopen crop session"
             } finally {
                 _actionLoading.value = false
             }

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.model.farm.SessionCrop
 import com.example.data.model.harvest.Buyer
 import com.example.data.model.harvest.Harvest
 import com.example.data.model.harvest.HarvestLot
@@ -102,6 +105,7 @@ fun HarvestSaleScreen(
     var showAddHarvestDialog by remember { mutableStateOf(false) }
     var showAddBuyerDialog by remember { mutableStateOf(false) }
     var showRecordSaleDialog by remember { mutableStateOf(false) }
+    var cropPendingLock by remember { mutableStateOf<SessionCrop?>(null) }
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
     val currencyFormat = remember { NumberFormat.getCurrencyInstance(Locale("en", "IN")) }
@@ -294,13 +298,16 @@ fun HarvestSaleScreen(
                         0 -> HarvestsTabContent(
                             state = state,
                             strings = strings,
+                            isMarathi = isMarathi,
                             dateFormat = dateFormat,
                             onEditHarvest = {
                                 viewModel.startEditHarvest(it)
                                 viewModel.clearMessages()
                                 showAddHarvestDialog = true
                             },
-                            onDeleteHarvest = { viewModel.deleteHarvest(it.id) }
+                            onDeleteHarvest = { viewModel.deleteHarvest(it.id) },
+                            onRequestEndCropSession = { cropPendingLock = it },
+                            onReopenCropSession = { viewModel.reopenCropSession(it) }
                         )
                         1 -> ProduceStockTabContent(state = state, strings = strings)
                         2 -> BuyersTabContent(
@@ -361,54 +368,221 @@ fun HarvestSaleScreen(
             onDismiss = { showRecordSaleDialog = false }
         )
     }
+
+    cropPendingLock?.let { targetCrop ->
+        AlertDialog(
+            onDismissRequest = { cropPendingLock = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = if (isMarathi) "पीक सत्र समाप्त करा — ${targetCrop.cropName}" else "End Crop Session — ${targetCrop.cropName}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isMarathi) {
+                        "हे सत्र समाप्त केल्यास हे पीक पूर्ण (Completed) म्हणून चिन्हांकित केले जाईल आणि पुढील संपादन, खर्च किंवा काढणी नोंदींसाठी लॉक केले जाईल. पुढे सुरू ठेवायचे का?"
+                    } else {
+                        "Ending this session will mark the crop as Completed and lock it from further edits, expenses, or harvest entries. Continue?"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.endAndLockCropSession(targetCrop)
+                        cropPendingLock = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_end_crop_session_btn")
+                ) {
+                    Text(if (isMarathi) "होय, लॉक करा" else "End & Lock Session", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { cropPendingLock = null },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(strings.cancelButton)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun HarvestsTabContent(
     state: HarvestSaleUiState,
     strings: com.example.ui.i18n.AppStrings,
+    isMarathi: Boolean,
     dateFormat: SimpleDateFormat,
     onEditHarvest: (Harvest) -> Unit = {},
-    onDeleteHarvest: (Harvest) -> Unit = {}
+    onDeleteHarvest: (Harvest) -> Unit = {},
+    onRequestEndCropSession: (SessionCrop) -> Unit = {},
+    onReopenCropSession: (SessionCrop) -> Unit = {}
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        HeroKpiCard(
-            title = "Total Harvested Produce",
-            subtitle = "${state.harvests.size} harvest records",
-            metrics = listOf(
-                KrushiHeroMetric(
-                    value = "%.2f Qtl".format(state.totalHarvestedQuantityQuintals),
-                    label = "Total Yield",
-                    icon = Icons.Default.Eco
-                ),
-                KrushiHeroMetric(
-                    value = "${state.harvestLots.size}",
-                    label = "Stock Lots",
-                    icon = Icons.Default.Inventory2
+    // Only show real persisted SessionCrops (ones linked to a real sessionId)
+    val persistedCrops = remember(state.crops) {
+        state.crops.filter { it.sessionId.isNotBlank() }
+    }
+    val lockedCropIds = remember(state.crops) {
+        state.crops.filter { it.isCompletedOrLocked }.flatMap { listOf(it.id, it.cropId) }.toSet()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            HeroKpiCard(
+                title = if (isMarathi) "एकूण काढणी उत्पादन" else "Total Harvested Produce",
+                subtitle = if (isMarathi) "${state.harvests.size} काढणी नोंदी" else "${state.harvests.size} harvest records",
+                metrics = listOf(
+                    KrushiHeroMetric(
+                        value = "%.2f Qtl".format(state.totalHarvestedQuantityQuintals),
+                        label = if (isMarathi) "एकूण उत्पादन" else "Total Yield",
+                        icon = Icons.Default.Eco
+                    ),
+                    KrushiHeroMetric(
+                        value = "${state.harvestLots.size}",
+                        label = if (isMarathi) "साठा लॉट्स" else "Stock Lots",
+                        icon = Icons.Default.Inventory2
+                    )
                 )
             )
-        )
+        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        // Crop Session Lifecycle Controls (End Crop Session / Lock & Reopen)
+        if (persistedCrops.isNotEmpty()) {
+            item {
+                Text(
+                    text = if (isMarathi) "पीक सत्र स्थिती (Crop Sessions)" else "Crop Sessions & Lock Status",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            items(persistedCrops, key = { "crop_session_${it.id}" }) { crop ->
+                val farmName = state.farms.firstOrNull { it.id == crop.farmId }?.farmName ?: ""
+                StandardTonalCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = crop.cropName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                StatusBadge(
+                                    label = if (crop.isCompletedOrLocked) {
+                                        if (isMarathi) "पूर्ण / लॉक" else "COMPLETED / LOCKED"
+                                    } else {
+                                        if (isMarathi) "सक्रिय" else "ACTIVE"
+                                    },
+                                    status = if (crop.isCompletedOrLocked) BadgeStatus.WARNING else BadgeStatus.SUCCESS
+                                )
+                            }
+                            if (farmName.isNotBlank()) {
+                                Text(
+                                    text = "$farmName • ${crop.allocatedArea} ${crop.unitEnum.labelEn}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (crop.isCompletedOrLocked) {
+                            OutlinedButton(
+                                onClick = { onReopenCropSession(crop) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("reopen_crop_session_btn_${crop.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LockOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isMarathi) "पुन्हा सुरू" else "Reopen",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onRequestEndCropSession(crop) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("end_crop_session_btn_${crop.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isMarathi) "सत्र समाप्त" else "End Crop Session",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (state.harvests.isEmpty()) {
-            EmptyStateCard(
-                icon = Icons.Default.Eco,
-                title = strings.noHarvestsYet,
-                subtitle = "Record crop harvests to automatically create produce stock lots for sale."
-            )
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Eco,
+                    title = strings.noHarvestsYet,
+                    subtitle = if (isMarathi) {
+                        "विक्रीसाठी शेतमाल साठा तयार करण्यासाठी पीक काढणीची नोंद करा."
+                    } else {
+                        "Record crop harvests to automatically create produce stock lots for sale."
+                    }
+                )
+            }
         } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(state.harvests, key = { it.id }) { harvest ->
-                    HarvestItemRow(
-                        harvest = harvest,
-                        dateFormat = dateFormat,
-                        onEdit = { onEditHarvest(harvest) },
-                        onDelete = { onDeleteHarvest(harvest) }
-                    )
-                }
+            item {
+                Text(
+                    text = if (isMarathi) "काढणी नोंदी (Harvest Register)" else "Harvest Register",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            items(state.harvests, key = { it.id }) { harvest ->
+                val isCropLocked = lockedCropIds.contains(harvest.cropId)
+                HarvestItemRow(
+                    harvest = harvest,
+                    dateFormat = dateFormat,
+                    isCropLocked = isCropLocked,
+                    isMarathi = isMarathi,
+                    onEdit = { onEditHarvest(harvest) },
+                    onDelete = { onDeleteHarvest(harvest) }
+                )
             }
         }
     }
@@ -418,6 +592,8 @@ private fun HarvestsTabContent(
 private fun HarvestItemRow(
     harvest: Harvest,
     dateFormat: SimpleDateFormat,
+    isCropLocked: Boolean = false,
+    isMarathi: Boolean = false,
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {}
 ) {
@@ -428,11 +604,22 @@ private fun HarvestItemRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = harvest.cropName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = harvest.cropName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isCropLocked) {
+                        StatusBadge(
+                            label = if (isMarathi) "लॉक" else "LOCKED",
+                            status = BadgeStatus.WARNING
+                        )
+                    }
+                }
                 StatusBadge(
                     label = "%.2f %s".format(harvest.quantity, harvest.unit),
                     status = BadgeStatus.SUCCESS
@@ -453,12 +640,28 @@ private fun HarvestItemRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Harvest", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                if (!isCropLocked) {
+                    Row {
+                        IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit Harvest", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Harvest", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Harvest", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Locked",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (isMarathi) "सत्र लॉक आहे" else "Session Locked",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -862,10 +1065,22 @@ private fun AddHarvestDialog(
                         onExpandedChange = { cropExpanded = !cropExpanded }
                     ) {
                         val crop = state.crops.find { it.id == form.selectedCropId }
+                        val cropLocked = crop?.isCompletedOrLocked == true
                         OutlinedTextField(
-                            value = crop?.cropName ?: "Select Crop",
+                            value = crop?.let {
+                                if (it.isCompletedOrLocked) "${it.cropName} (COMPLETED / LOCKED)" else it.cropName
+                            } ?: "Select Crop",
                             onValueChange = {},
                             readOnly = true,
+                            isError = cropLocked,
+                            supportingText = if (cropLocked) {
+                                {
+                                    Text(
+                                        if (isMarathi) "हे पीक पूर्ण आणि लॉक आहे. काढणी नोंदवण्यासाठी सत्र पुन्हा सुरू करा."
+                                        else "This crop session is Completed & Locked. Reopen it to add harvests."
+                                    )
+                                }
+                            } else null,
                             label = { Text("Crop") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cropExpanded) },
                             shape = RoundedCornerShape(12.dp),
@@ -879,7 +1094,18 @@ private fun AddHarvestDialog(
                         ) {
                             state.crops.forEach { c ->
                                 DropdownMenuItem(
-                                    text = { Text(c.cropName) },
+                                    text = {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(c.cropName)
+                                            if (c.isCompletedOrLocked) {
+                                                StatusBadge(label = "LOCKED", status = BadgeStatus.WARNING)
+                                            }
+                                        }
+                                    },
+                                    enabled = !c.isCompletedOrLocked,
                                     onClick = {
                                         viewModel.onHarvestCropSelected(c.id)
                                         cropExpanded = false
@@ -959,10 +1185,11 @@ private fun AddHarvestDialog(
             }
         },
         confirmButton = {
+            val selectedCropLocked = state.crops.find { it.id == form.selectedCropId }?.isCompletedOrLocked == true
             Button(
                 onClick = { viewModel.saveHarvest() },
                 shape = RoundedCornerShape(12.dp),
-                enabled = quantityValid && !state.isLoading
+                enabled = quantityValid && !selectedCropLocked && !state.isLoading
             ) {
                 if (state.isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 Text(strings.saveHarvestButton)

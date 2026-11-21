@@ -113,6 +113,7 @@ enum class CropStatus(val code: String, val labelEn: String, val labelMr: String
     SOWN("SOWN", "Sown", "पेरणी झाली"),
     GROWING("GROWING", "Growing / Vegetative", "वाढ अवस्था"),
     HARVESTED("HARVESTED", "Harvested", "काढणी झाली"),
+    COMPLETED("COMPLETED", "Completed", "पूर्ण झाले"),
     FAILED("FAILED", "Failed", "नुकसान झाले");
 
     companion object {
@@ -157,11 +158,14 @@ data class SessionCrop(
     val actualHarvestDateMillis: Long? = null,
     val status: String = CropStatus.PLANNED.name,
     val notes: String = "",
+    @get:PropertyName("isLocked") @field:PropertyName("isLocked") val isLocked: Boolean = false,
     @get:PropertyName("isArchived") @field:PropertyName("isArchived") val isArchived: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     @get:Exclude val unitEnum: AreaUnit get() = AreaUnit.fromString(unit)
+    @get:Exclude val isCompletedOrLocked: Boolean
+        get() = isLocked || status.equals(CropStatus.COMPLETED.name, ignoreCase = true)
 }
 
 data class StandardCrop(

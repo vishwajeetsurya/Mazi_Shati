@@ -35,21 +35,34 @@ import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.getAppStrings
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private data class ReportFilterSelection(
+    val managementType: String = "OWNER_MANAGED",
+    val selectedFarmId: String? = null,
+    val selectedPlotId: String? = null,
+    val selectedCropId: String? = null,
+    val selectedPartnerId: String? = null,
+    val startDateMillis: Long? = null,
+    val endDateMillis: Long? = null
+)
 
 data class FinancialReportUiState(
     val isLoading: Boolean = false,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val selectedManagementType: String = "OWNER_MANAGED", // "OWNER_MANAGED" or "PARTNER_MANAGED"
     val farms: List<Farm> = emptyList(),
+    val allPlots: List<Plot> = emptyList(),
     val plots: List<Plot> = emptyList(),
     val sessionCrops: List<SessionCrop> = emptyList(),
     val partners: List<Partner> = emptyList(),
@@ -66,6 +79,7 @@ data class FinancialReportUiState(
     val strings: AppStrings get() = getAppStrings(language)
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FinancialReportViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
@@ -81,6 +95,7 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
     private val bataiRepo = FirestoreBataiRepository.create(application)
     private val userPrefsRepo = UserPreferencesRepository(application)
 
+    private val _filterSelection = MutableStateFlow(ReportFilterSelection())
     private val _uiState = MutableStateFlow(FinancialReportUiState())
     val uiState: StateFlow<FinancialReportUiState> = _uiState.asStateFlow()
 
@@ -123,6 +138,15 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
 
     private var dataJob: Job? = null
 
+    private fun observeAllPlotsForFarms(uid: String, farms: List<Farm>): Flow<List<Plot>> {
+        val activeFarms = farms.filter { !it.isArchived && it.id.isNotBlank() }
+        if (activeFarms.isEmpty()) return flowOf(emptyList())
+        val plotFlows = activeFarms.map { farm -> farmRepo.observePlots(uid, farm.id) }
+        return combine(plotFlows) { plotLists ->
+            plotLists.flatMap { it }.filter { !it.isArchived }
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     fun loadData() {
         val uid = userPrefsRepo.resolveAuthenticatedUid()
@@ -135,9 +159,13 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update { it.copy(isLoading = true) }
         dataJob?.cancel()
 
+        val farmsFlow = farmRepo.observeFarms(uid)
+        val allPlotsFlow = farmsFlow.flatMapLatest { farms -> observeAllPlotsForFarms(uid, farms) }
+
         dataJob = viewModelScope.launch {
             combine(
-                farmRepo.observeFarms(uid),
+                farmsFlow,
+                allPlotsFlow,
                 farmRepo.observeAllSessionCrops(uid),
                 expenseRepo.observeExpenses(uid),
                 harvestSaleRepo.observeHarvests(uid),
@@ -152,40 +180,50 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                 inventoryRepo.observeCropCostAllocations(uid),
                 labourRepo.observePayouts(uid),
                 bataiRepo.observeAdvances(uid),
-                labourRepo.observeWorkers(uid)
+                labourRepo.observeWorkers(uid),
+                _filterSelection
             ) { tuple ->
                 val farms = tuple[0] as List<Farm>
-                val crops = tuple[1] as List<SessionCrop>
-                val expenses = tuple[2] as List<Expense>
-                val harvests = tuple[3] as List<Harvest>
-                val lots = tuple[4] as List<HarvestLot>
-                val sales = tuple[5] as List<Sale>
-                val buyers = tuple[6] as List<Buyer>
-                val attendances = tuple[7] as List<LabourAttendance>
-                val inventory = tuple[8] as List<InventoryItem>
-                val irrigations = tuple[9] as List<IrrigationRecord>
-                val partners = tuple[10] as List<Partner>
-                val agreements = tuple[11] as List<BataiAgreement>
-                val cropCostAllocations = tuple[12] as List<CropCostAllocation>
-                val labourPayouts = tuple[13] as List<LabourPayout>
-                val bataiAdvances = tuple[14] as List<BataiAdvance>
-                val workers = tuple[15] as List<Worker>
+                val allPlots = tuple[1] as List<Plot>
+                val crops = tuple[2] as List<SessionCrop>
+                val expenses = tuple[3] as List<Expense>
+                val harvests = tuple[4] as List<Harvest>
+                val lots = tuple[5] as List<HarvestLot>
+                val sales = tuple[6] as List<Sale>
+                val buyers = tuple[7] as List<Buyer>
+                val attendances = tuple[8] as List<LabourAttendance>
+                val inventory = tuple[9] as List<InventoryItem>
+                val irrigations = tuple[10] as List<IrrigationRecord>
+                val partners = tuple[11] as List<Partner>
+                val agreements = tuple[12] as List<BataiAgreement>
+                val cropCostAllocations = tuple[13] as List<CropCostAllocation>
+                val labourPayouts = tuple[14] as List<LabourPayout>
+                val bataiAdvances = tuple[15] as List<BataiAdvance>
+                val workers = tuple[16] as List<Worker>
+                val sel = tuple[17] as ReportFilterSelection
 
-                val state = _uiState.value
+                val selectedFarmPlots = if (sel.selectedFarmId != null) {
+                    allPlots.filter { it.farmId == sel.selectedFarmId && !it.isArchived }
+                } else {
+                    emptyList()
+                }
+                val validSelectedPlotId = sel.selectedPlotId?.takeIf { pId ->
+                    selectedFarmPlots.any { it.id == pId }
+                }
 
                 val filter = ReportFilterState(
-                    selectedFarmId = state.selectedFarmId,
-                    selectedPlotId = state.selectedPlotId,
-                    selectedCropId = state.selectedCropId,
-                    startDateMillis = state.startDateMillis,
-                    endDateMillis = state.endDateMillis,
-                    managementType = state.selectedManagementType
+                    selectedFarmId = sel.selectedFarmId,
+                    selectedPlotId = validSelectedPlotId,
+                    selectedCropId = sel.selectedCropId,
+                    startDateMillis = sel.startDateMillis,
+                    endDateMillis = sel.endDateMillis,
+                    managementType = sel.managementType
                 )
 
                 val computedReport = FinancialReportEngine.generateReport(
                     filter = filter,
                     farms = farms,
-                    plots = state.plots,
+                    plots = allPlots,
                     sessionCrops = crops,
                     expenses = expenses,
                     attendances = attendances,
@@ -202,77 +240,65 @@ class FinancialReportViewModel(application: Application) : AndroidViewModel(appl
                     workers = workers
                 )
 
-                state.copy(
+                _uiState.value.copy(
                     isLoading = false,
+                    selectedManagementType = sel.managementType,
                     farms = farms.filter { !it.isArchived },
+                    allPlots = allPlots,
+                    plots = selectedFarmPlots,
                     sessionCrops = crops.filter { !it.isArchived },
                     partners = partners.filter { !it.isArchived },
                     agreements = agreements.filter { !it.isArchived },
+                    selectedFarmId = sel.selectedFarmId,
+                    selectedPlotId = validSelectedPlotId,
+                    selectedCropId = sel.selectedCropId,
+                    selectedPartnerId = sel.selectedPartnerId,
+                    startDateMillis = sel.startDateMillis,
+                    endDateMillis = sel.endDateMillis,
                     reportData = computedReport
                 )
             }.collect { updatedState ->
                 _uiState.value = updatedState
-                updatedState.selectedFarmId?.let { farmId ->
-                    loadPlotsForFarm(uid, farmId)
-                }
             }
         }
-    }
-
-    private var plotsJob: Job? = null
-    private fun loadPlotsForFarm(uid: String, farmId: String) {
-        plotsJob?.cancel()
-        plotsJob = farmRepo.observePlots(uid, farmId)
-            .onEach { plots ->
-                _uiState.update { state ->
-                    val activePlots = plots.filter { !it.isArchived }
-                    state.copy(plots = activePlots)
-                }
-            }
-            .launchIn(viewModelScope)
     }
 
     fun onSelectManagementType(managementType: String) {
-        if (_uiState.value.selectedManagementType == managementType) return
-        _uiState.update {
+        if (_filterSelection.value.managementType == managementType) return
+        _filterSelection.update {
             it.copy(
-                selectedManagementType = managementType,
+                managementType = managementType,
                 selectedFarmId = null,
                 selectedPlotId = null,
-                selectedCropId = null,
-                plots = emptyList()
+                selectedCropId = null
             )
         }
-        recalculateReport()
     }
 
     fun onSelectFarm(farmId: String?) {
-        _uiState.update { it.copy(selectedFarmId = farmId, selectedPlotId = null, selectedCropId = null, plots = emptyList()) }
-        recalculateReport()
+        _filterSelection.update {
+            it.copy(
+                selectedFarmId = farmId,
+                selectedPlotId = null,
+                selectedCropId = null
+            )
+        }
     }
 
     fun onSelectPlot(plotId: String?) {
-        _uiState.update { it.copy(selectedPlotId = plotId) }
-        recalculateReport()
+        _filterSelection.update { it.copy(selectedPlotId = plotId) }
     }
 
     fun onSelectCrop(cropId: String?) {
-        _uiState.update { it.copy(selectedCropId = cropId) }
-        recalculateReport()
+        _filterSelection.update { it.copy(selectedCropId = cropId) }
     }
 
     fun onSelectPartner(partnerId: String?) {
-        _uiState.update { it.copy(selectedPartnerId = partnerId) }
-        recalculateReport()
+        _filterSelection.update { it.copy(selectedPartnerId = partnerId) }
     }
 
     fun onSelectDateRange(startMillis: Long?, endMillis: Long?) {
-        _uiState.update { it.copy(startDateMillis = startMillis, endDateMillis = endMillis) }
-        recalculateReport()
-    }
-
-    private fun recalculateReport() {
-        loadData()
+        _filterSelection.update { it.copy(startDateMillis = startMillis, endDateMillis = endMillis) }
     }
 
     fun clearUserMessage() {

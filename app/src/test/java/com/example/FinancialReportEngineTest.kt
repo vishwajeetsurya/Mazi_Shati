@@ -790,5 +790,124 @@ class FinancialReportEngineTest {
         // Final Settlement Payable to Partner = ₹10,000 - ₹4,000 + ₹1,000 + ₹700 - ₹3,000 = ₹4,700 (470,000 paise)
         assertEquals(470_000L, batai.finalStockSaleSettlementPayableToPartnerPaise)
     }
+
+    @Test
+    fun testStrictOwnedVsBataiCropBreakdownSeparationAndBataiCategories() {
+        val farm = Farm(id = "farm_1", farmName = "Hybrid Farm", managementType = "OWNER_MANAGED")
+        val ownedPlot = Plot(id = "plot_own", farmId = "farm_1", name = "North Plot (Owned)", area = 5.0)
+        val bataiPlot = Plot(id = "plot_bat", farmId = "farm_1", name = "South Plot (Batai)", area = 5.0)
+
+        val agreement = BataiAgreement(
+            id = "ag_south",
+            farmId = "farm_1",
+            partnerId = "partner_1",
+            partnerName = "Ramesh",
+            scope = AssignmentScope.SELECTED_PLOTS.name,
+            applicablePlotIds = listOf("plot_bat"),
+            effectiveStartDateMillis = 0L,
+            ownerProfitPercentage = 50.0,
+            partnerProfitPercentage = 50.0
+        )
+
+        val ownedSoybean = SessionCrop(
+            id = "crop_own_soy",
+            farmId = "farm_1",
+            plotId = "plot_own",
+            cropId = "soybean",
+            cropName = "Soybean (Owned)",
+            allocatedArea = 5.0
+        )
+        val bataiCotton = SessionCrop(
+            id = "crop_bat_cot",
+            farmId = "farm_1",
+            plotId = "plot_bat",
+            cropId = "cotton",
+            cropName = "Cotton (Batai)",
+            allocatedArea = 5.0
+        )
+
+        val ownedExpense = Expense(
+            id = "exp_own",
+            farmId = "farm_1",
+            plotId = "plot_own",
+            category = ExpenseCategory.SEEDS.name,
+            amountPaise = 200_000L, // ₹2,000
+            cropAllocationMethod = CropAllocationMethod.DIRECT_CROP.name,
+            cropAllocations = listOf(
+                CropAllocationDetail(cropId = "crop_own_soy", cropName = "Soybean (Owned)", allocatedAmountPaise = 200_000L, percentage = 100.0)
+            )
+        )
+        val bataiExpense = Expense(
+            id = "exp_bat",
+            farmId = "farm_1",
+            plotId = "plot_bat",
+            category = ExpenseCategory.FERTILIZER.name,
+            amountPaise = 350_000L, // ₹3,500
+            cropAllocationMethod = CropAllocationMethod.DIRECT_CROP.name,
+            cropAllocations = listOf(
+                CropAllocationDetail(cropId = "crop_bat_cot", cropName = "Cotton (Batai)", allocatedAmountPaise = 350_000L, percentage = 100.0)
+            )
+        )
+
+        val ownedSale = Sale(
+            id = "sale_own",
+            farmId = "farm_1",
+            plotId = "plot_own",
+            cropId = "crop_own_soy",
+            totalAmountPaise = 1_500_000L,
+            amountReceivedPaise = 1_500_000L
+        )
+        val bataiSale = Sale(
+            id = "sale_bat",
+            farmId = "farm_1",
+            plotId = "plot_bat",
+            cropId = "crop_bat_cot",
+            bataiAgreementId = "ag_south",
+            totalAmountPaise = 2_000_000L,
+            amountReceivedPaise = 2_000_000L,
+            cashReceivedBy = "OWNER"
+        )
+
+        val report = FinancialReportEngine.generateReport(
+            filter = ReportFilterState(selectedFarmId = "farm_1"),
+            farms = listOf(farm),
+            plots = listOf(ownedPlot, bataiPlot),
+            sessionCrops = listOf(ownedSoybean, bataiCotton),
+            expenses = listOf(ownedExpense, bataiExpense),
+            attendances = emptyList(),
+            inventoryItems = emptyList(),
+            harvests = emptyList(),
+            harvestLots = emptyList(),
+            sales = listOf(ownedSale, bataiSale),
+            buyers = emptyList(),
+            irrigationRecords = emptyList(),
+            bataiAgreements = listOf(agreement)
+        )
+
+        // Strict Owned vs Batai Crop Summaries separation
+        assertEquals(1, report.ownedCropSummaries.size)
+        assertEquals("crop_own_soy", report.ownedCropSummaries.single().cropId)
+        assertEquals(false, report.ownedCropSummaries.single().isBataiManaged)
+        assertEquals(200_000L, report.ownedCropSummaries.single().totalCostPaise)
+        assertEquals(1_500_000L, report.ownedCropSummaries.single().grossRevenuePaise)
+
+        assertEquals(1, report.bataiCropSummaries.size)
+        assertEquals("crop_bat_cot", report.bataiCropSummaries.single().cropId)
+        assertEquals(true, report.bataiCropSummaries.single().isBataiManaged)
+        assertEquals(350_000L, report.bataiCropSummaries.single().totalCostPaise)
+        assertEquals(2_000_000L, report.bataiCropSummaries.single().grossRevenuePaise)
+
+        // Strict Owned vs Batai Plot Summaries separation
+        assertEquals(1, report.ownedPlotSummaries.size)
+        assertEquals("plot_own", report.ownedPlotSummaries.single().plotId)
+        assertEquals(1, report.bataiPlotSummaries.size)
+        assertEquals("plot_bat", report.bataiPlotSummaries.single().plotId)
+
+        // Strict Owned vs Batai Category Breakdown separation
+        assertEquals(200_000L, report.ownedCategoryBreakdown.first { it.categoryCode == ExpenseCategory.SEEDS.code }.amountPaise)
+        assertEquals(0L, report.ownedCategoryBreakdown.first { it.categoryCode == ExpenseCategory.FERTILIZER.code }.amountPaise)
+        assertEquals(350_000L, report.bataiCategoryBreakdown.first { it.categoryCode == ExpenseCategory.FERTILIZER.code }.amountPaise)
+        assertEquals(0L, report.bataiCategoryBreakdown.first { it.categoryCode == ExpenseCategory.SEEDS.code }.amountPaise)
+    }
 }
 
